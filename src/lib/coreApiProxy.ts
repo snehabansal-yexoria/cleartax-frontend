@@ -161,6 +161,7 @@ export function parseTransactionListQuery(req: Request): CoreTransactionListQuer
           ? false
           : undefined,
     includeBalanceSheet: sp.get("include_balance_sheet")?.trim() === "true",
+    regularPayment: sp.get("regular_payment")?.trim() === "true",
     source: str("source"),
     sort: str("sort"),
     dir: dir === "asc" || dir === "desc" ? dir : undefined,
