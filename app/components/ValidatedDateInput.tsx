@@ -91,6 +91,15 @@ export function validateAndSanitizeDate(
   if (/^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/.test(clean)) {
     const separator = clean.includes("/") ? "/" : "-";
     const [d, m, y] = clean.split(separator).map(Number);
+    // Australian day-first only. An impossible day or month (e.g. a US
+    // "04/13/2026") is an error, never silently clamped into a real date.
+    if (m < 1 || m > 12 || d < 1 || d > getDaysInMonth(y, m)) {
+      return {
+        isValid: false,
+        sanitizedValue: "",
+        error: "Enter the date as DD/MM/YYYY (day first).",
+      };
+    }
     clean = toISODateString(y, m, d);
   }
 

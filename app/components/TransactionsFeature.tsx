@@ -75,7 +75,7 @@ import {
   dropdownRegistryEvent,
   isDropdownRegistryEvent,
 } from "@/src/lib/dropdownRegistry";
-import { displayDateAU, formatDateAU } from "@/src/lib/dates";
+import { displayDateAU, financialYearWarning, formatDateAU } from "@/src/lib/dates";
 import AccountantUpcomingPayments from "@/app/components/upcoming-payments/AccountantUpcomingPayments";
 import { useRegularPaymentAuto } from "@/src/lib/useRegularPaymentAuto";
 import { REGULAR_FREQUENCIES, type RegularFrequency } from "@/src/lib/regularPayments";
@@ -2085,6 +2085,11 @@ function TransactionDetailPopup({
                         <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
                       </svg>
                       {invoiceDateError}
+                    </p>
+                  )}
+                  {!showDateError && financialYearWarning(invoiceDate) && (
+                    <p role="status" style={{ marginTop: "4px", color: "#92400e", fontSize: "12px", fontWeight: 600 }}>
+                      ⚠ {financialYearWarning(invoiceDate)}
                     </p>
                   )}
                 </label>
@@ -8998,6 +9003,11 @@ export function AddTransactionView({
                         <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
                       </svg>
                       <span>{invoiceDateError}</span>
+                    </p>
+                  )}
+                  {!showDateError && financialYearWarning(invoiceDate) && (
+                    <p role="status" style={{ marginTop: "4px", color: "#92400e", fontSize: "12px", fontWeight: 600 }}>
+                      ⚠ {financialYearWarning(invoiceDate)}
                     </p>
                   )}
                 </div>

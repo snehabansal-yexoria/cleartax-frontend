@@ -96,3 +96,47 @@ export function displayDateAU(value: string | null | undefined, fallback = "—"
   if (value == null || value === "") return fallback;
   return /^\d{4}-\d{2}-\d{2}/.test(value.trim()) ? formatDateAU(value, fallback) : value;
 }
+
+/**
+ * Today (or `d`) as `YYYY-MM-DD` in the USER'S local calendar.
+ *
+ * Never `new Date().toISOString().slice(0, 10)`: that is the UTC date, which in
+ * Australia is still yesterday until 10–11am, so defaults saved a day early.
+ */
+export function localISODate(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/**
+ * The Australian financial year (1 July – 30 June) a `YYYY-MM-DD` date falls
+ * in, as its starting calendar year: 2026-03-04 → 2025 (FY2025–26). Parsed
+ * from the string's parts, so no timezone can move it. Null when not a date.
+ */
+export function financialYearStartOf(iso: string | null | undefined): number | null {
+  const m = DATE_ONLY.exec((iso ?? "").slice(0, 10));
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  return month >= 7 ? year : year - 1;
+}
+
+/** "FY2025–26" for a starting year of 2025. */
+export function financialYearLabel(startYear: number): string {
+  return `FY${startYear}–${String((startYear + 1) % 100).padStart(2, "0")}`;
+}
+
+/**
+ * A non-blocking warning when `iso` is outside the financial year in focus:
+ * `fyStartYear` when the page has one selected, otherwise the current FY.
+ * Null when the date is inside it (or not a complete date yet).
+ */
+export function financialYearWarning(
+  iso: string | null | undefined,
+  fyStartYear?: number | null,
+): string | null {
+  const fy = financialYearStartOf(iso);
+  if (fy == null) return null;
+  const focus = fyStartYear ?? financialYearStartOf(localISODate());
+  if (focus == null || fy === focus) return null;
+  return `This date is in ${financialYearLabel(fy)}, outside ${financialYearLabel(focus)}. Check the day and month (DD/MM/YYYY) before saving.`;
+}

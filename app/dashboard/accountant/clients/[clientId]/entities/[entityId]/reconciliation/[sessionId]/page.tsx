@@ -29,7 +29,7 @@ import {
   TRANSACTION_TYPE_ENTRY_OPTIONS,
   CONTRA_BASE_TYPE,
   allowsContraFlag,
-  contraDirectionOfBankLine,
+  contraDirectionOfBankLine, balanceSheetDirectionOfBankLine,
   allowsAssetPurchase,
   allowsBusinessExtras,
   allowsPersonalPortion,
@@ -129,18 +129,41 @@ function getLocalDateString() {
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
+function normalizeDescription(v: string | null | undefined): string {
+  return (v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+// Possible duplicates of a bank line: an existing transaction with the SAME
+// date, amount and description. Amount alone (or amount + category) is not
+// enough — recurring rent, interest, rates and fees repeat the amount every
+// period, and matching on it hid every later instalment behind the first one.
+// A transaction already confirmed against some bank line is never offered
+// again, so one transaction cannot shadow many rows. Candidates are a warning
+// only: the row stays categorisable and the user decides.
 function computeCandidateMatches(
   combined: CombinedRow[],
   entityTxs: CoreTransactionListItem[],
+  matches: Map<MatchKey, ReconciliationMatch>,
 ): Map<MatchKey, CoreTransactionListItem[]> {
+  const taken = new Set<string>();
+  for (const m of matches.values()) {
+    if (m.status === "confirmed" && m.transactionId) taken.add(m.transactionId);
+  }
   const map = new Map<MatchKey, CoreTransactionListItem[]>();
   for (const { reconId, bankTxIndex, row } of combined) {
     const amount = row.debit ?? row.credit;
     if (amount == null) continue;
-    const type = row.debit != null ? "expense" : "revenue";
+    const date = (row.date ?? "").slice(0, 10);
+    const descs = new Set(
+      [normalizeDescription(row.payee), normalizeDescription(row.description)].filter(Boolean),
+    );
+    if (!date || descs.size === 0) continue;
     const hits = entityTxs.filter(
       (t) =>
-        t.type === type && Math.abs(Math.abs(t.grossAmount) - amount) <= 0.02,
+        !taken.has(t.id) &&
+        (t.invoiceDate ?? "").slice(0, 10) === date &&
+        Math.abs(Math.abs(t.grossAmount) - amount) <= 0.005 &&
+        descs.has(normalizeDescription(t.description)),
     );
     if (hits.length) map.set(mkey(reconId, bankTxIndex), hits);
   }
@@ -543,6 +566,17 @@ export default function AccountantReconciliationSessionPage() {
   const balanceSheetAccounts = useBalanceSheetAccounts(
     categorizeType === "balance_sheet" || bulkType === "balance_sheet",
   );
+  // The direction a balance-sheet line moves its account comes from the bank
+  // line: without it the ledger read every line as an increase, so a loan
+  // repayment grew the loan.
+  const balanceSheetDirectionMeta = (
+    line: { debit?: number | null },
+    accountId: string | number | null | undefined,
+  ): Record<string, unknown> => {
+    const account = balanceSheetAccounts.find((a) => String(a.id) === String(accountId ?? ""));
+    const dir = balanceSheetDirectionOfBankLine(line, account?.normalBalance);
+    return dir ? { balance_sheet_direction: dir } : {};
+  };
   const categorizeAccountOptions = categorizeType === "balance_sheet"
     ? balanceSheetAccountOptions(
         balanceSheetAccounts,
@@ -1642,6 +1676,9 @@ export default function AccountantReconciliationSessionPage() {
         alert_name: withBusinessExtras && categorizeIsRegularPayment ? (categorizeAlertName.trim() || null) : null,
         regular_frequency: withBusinessExtras && categorizeIsRegularPayment ? categorizeRegular.frequency : null,
         ...(categorizeType === "contra" ? { contra_direction: contraDirectionOfBankLine(bankTx) } : {}),
+        ...(categorizeType === "balance_sheet"
+          ? balanceSheetDirectionMeta(bankTx, categorizeAccountId)
+          : {}),
       };
 
 
@@ -1859,6 +1896,7 @@ export default function AccountantReconciliationSessionPage() {
               metadata: {
                 source: "reconciliation_categorized",
                 ...(bulkType === "contra" ? { contra_direction: contraDirectionOfBankLine(row) } : {}),
+                ...(bulkType === "balance_sheet" ? balanceSheetDirectionMeta(row, bulkAccountId) : {}),
                 ...(bulkRegularOn
                   ? {
                       is_regular_payment: true,
@@ -2095,7 +2133,7 @@ export default function AccountantReconciliationSessionPage() {
         ? Math.round((uploadStage.pagesDone / uploadStage.pagesTotal) * 100)
         : uploadStage.type === "starting" ? 95 : 0;
 
-  const candidateMatches = computeCandidateMatches(combinedRows, deferredEntityTxs);
+  const candidateMatches = computeCandidateMatches(combinedRows, deferredEntityTxs, optimisticMatches);
   const reconciledCount = Array.from(optimisticMatches.values()).filter((m) => m.status === "confirmed").length;
   const excludedCount = Array.from(optimisticMatches.values()).filter((m) => m.status === "excluded").length;
 
@@ -2176,8 +2214,6 @@ export default function AccountantReconciliationSessionPage() {
     }
     const isExcluded = matchEntry?.status === "excluded";
     if (isExcluded) return "Excluded";
-    const candidates = candidateMatches.get(key) ?? [];
-    if (candidates.length > 0) return candidates[0].categoryName;
     return "";
   }, [optimisticMatches, entityTxs, candidateMatches]);
 
@@ -2315,7 +2351,6 @@ export default function AccountantReconciliationSessionPage() {
   const selectableRowsOnPage = useMemo(() => {
     return pagedReconRows.filter((row) => {
       const key = mkey(row.reconId, row.bankTxIndex);
-      const candidates = candidateMatches.get(key) ?? [];
       const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
       const isExcluded = optimisticMatches.get(key)?.status === "excluded";
       if (activeTab === "excluded") {
@@ -2326,7 +2361,7 @@ export default function AccountantReconciliationSessionPage() {
       if (activeTab === "reviewed") {
         return isConfirmed && !isSessionCompleted;
       }
-      const isEligible = !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+      const isEligible = !isConfirmed && !isExcluded && !isSessionCompleted;
       if (!isEligible) return false;
       if (selectedType) {
         const rowType = row.row.credit != null ? "revenue" : "expense";
@@ -2993,10 +3028,9 @@ export default function AccountantReconciliationSessionPage() {
                           if (!typeToSelect) {
                             const firstEligible = pagedReconRows.find((row) => {
                               const key = mkey(row.reconId, row.bankTxIndex);
-                              const candidates = candidateMatches.get(key) ?? [];
                               const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
                               const isExcluded = optimisticMatches.get(key)?.status === "excluded";
-                              return !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+                              return !isConfirmed && !isExcluded && !isSessionCompleted;
                             });
                             if (firstEligible) {
                               typeToSelect = firstEligible.row.credit != null ? "revenue" : "expense";
@@ -3004,10 +3038,9 @@ export default function AccountantReconciliationSessionPage() {
                           }
                           pagedReconRows.forEach((row) => {
                             const key = mkey(row.reconId, row.bankTxIndex);
-                            const candidates = candidateMatches.get(key) ?? [];
                             const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
                             const isExcluded = optimisticMatches.get(key)?.status === "excluded";
-                            const isEligible = !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+                            const isEligible = !isConfirmed && !isExcluded && !isSessionCompleted;
                             if (isEligible) {
                               const rowType = row.row.credit != null ? "revenue" : "expense";
                               if (rowType === typeToSelect) {
@@ -3406,7 +3439,7 @@ export default function AccountantReconciliationSessionPage() {
                 ? (isExcluded && !isSessionCompleted)
                 : activeTab === "reviewed"
                   ? (isConfirmed && !isSessionCompleted)
-                  : (!isConfirmed && !isExcluded && !hasCandidates && !isSessionCompleted);
+                  : (!isConfirmed && !isExcluded && !isSessionCompleted);
               const rowType = row.credit != null ? "revenue" : "expense";
               // The sign lock belongs to bulk categorize. Undo (Reviewed and
               // Excluded) is sign-agnostic, so nothing is dimmed on those tabs.
@@ -3472,11 +3505,6 @@ export default function AccountantReconciliationSessionPage() {
               ) : isExcluded ? (
                 <>
                   <strong>Excluded</strong>
-                </>
-              ) : hasCandidates ? (
-                <>
-                  <strong>{candidates[0].categoryName}</strong>
-                  {candidates[0].subcategoryName && <small>{candidates[0].subcategoryName}</small>}
                 </>
               ) : (
                 <button
@@ -3586,7 +3614,13 @@ export default function AccountantReconciliationSessionPage() {
                       <strong>{row.payee ?? row.description}</strong>
                       <small>{displayDateAU(row.date)}</small>
                       {!isConfirmed && !isExcluded && hasCandidates && !entityTxsLoading && (
-                        <span className="recon-match-badge">✓ {candidates.length} Match{candidates.length > 1 ? "es" : ""} Found</span>
+                        <span
+                          className="recon-match-badge"
+                          style={{ background: "#fef3c7", color: "#92400e" }}
+                          title="An existing transaction has the same date, amount and description. Review it, or categorize this line if it is a separate transaction."
+                        >
+                          ⚠ Possible duplicate{candidates.length > 1 ? ` (${candidates.length})` : ""}
+                        </span>
                       )}
                       {entityTxsLoading && !isConfirmed && !isExcluded && (
                         <span className="recon-shimmer" style={{ marginTop: 6, display: "block" }} />

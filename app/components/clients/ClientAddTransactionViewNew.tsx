@@ -40,7 +40,7 @@ import {
   isDropdownRegistryEvent,
 } from "@/src/lib/dropdownRegistry";
 import { CURRENCY_PREFIX } from "./CurrencyFormatter";
-import { displayDateAU } from "@/src/lib/dates";
+import { displayDateAU, financialYearWarning } from "@/src/lib/dates";
 import { useRegularPaymentAuto } from "@/src/lib/useRegularPaymentAuto";
 import { REGULAR_FREQUENCIES, type RegularFrequency } from "@/src/lib/regularPayments";
 
@@ -4120,6 +4120,11 @@ export default function ClientAddTransactionViewNew({
                     {invoiceDateError}
                   </span>
                 )}
+                {!showDateError && financialYearWarning(invoiceDate) && (
+                    <p role="status" style={{ marginTop: "4px", color: "#92400e", fontSize: "12px", fontWeight: 600 }}>
+                      ⚠ {financialYearWarning(invoiceDate)}
+                    </p>
+                  )}
               </div>
             </div>
 

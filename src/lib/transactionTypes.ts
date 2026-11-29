@@ -113,6 +113,26 @@ export function contraDirectionOfBankLine(line: { debit?: number | null }): Cont
 }
 
 /**
+ * Which way a balance-sheet line moves its account, derived from the bank line.
+ *
+ * The other leg of a bank line is the bank account itself, so money out posts a DEBIT to the counter-account and
+ * money in posts a CREDIT. A debit increases a debit-normal account (asset) and
+ * decreases a credit-normal one (liability, equity). So a loan repayment — money
+ * out to a liability — is a "decrease", and a loan payout — money in to a
+ * liability — is an "increase". Returns null when the account is unknown, so the
+ * caller can leave the direction to the backend (which reads the matched line).
+ */
+export function balanceSheetDirectionOfBankLine(
+  line: { debit?: number | null },
+  normalBalance: string | null | undefined,
+): "increase" | "decrease" | null {
+  const nb = (normalBalance ?? "").toLowerCase();
+  if (nb !== "debit" && nb !== "credit") return null;
+  const moneyOut = line.debit != null;
+  return moneyOut === (nb === "debit") ? "increase" : "decrease";
+}
+
+/**
  * How a type's amount should read in the grid.
  *
  * A contra signs by the direction its money moved (client request): the two legs

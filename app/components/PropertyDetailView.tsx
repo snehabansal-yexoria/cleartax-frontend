@@ -38,7 +38,7 @@ import type {
   CoreSettlementEntry,
   CoreCostBaseEntry,
 } from "@/src/lib/coreApi";
-import { displayDateAU, formatDateAU } from "@/src/lib/dates";
+import { displayDateAU, formatDateAU, localISODate } from "@/src/lib/dates";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -377,7 +377,7 @@ export default function PropertyDetailView({
   const [subcategoriesList, setSubcategoriesList] = useState<any[]>([]);
   const [selectedCatId, setSelectedCatId] = useState<string>("");
   const [selectedSubcatId, setSelectedSubcatId] = useState<string>("");
-  const [balanceDate, setBalanceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [balanceDate, setBalanceDate] = useState(() => localISODate());
   const [balanceGross, setBalanceGross] = useState("");
   const [balanceGst, setBalanceGst] = useState("");
   const [balanceDesc, setBalanceDesc] = useState("");
