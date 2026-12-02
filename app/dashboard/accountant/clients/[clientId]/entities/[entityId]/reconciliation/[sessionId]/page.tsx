@@ -265,8 +265,9 @@ function normalizeStreamedDetail(raw: Record<string, unknown>): ReconciliationDe
         from: String((accountRaw.statement_period as Record<string, unknown>)?.from ?? ""),
         to: String((accountRaw.statement_period as Record<string, unknown>)?.to ?? ""),
       },
-      openingBalance: Number(accountRaw.opening_balance ?? accountRaw.openingBalance ?? 0),
-      closingBalance: Number(accountRaw.closing_balance ?? accountRaw.closingBalance ?? 0),
+      // Printed on the statement or absent; never derived (see backend).
+      openingBalance: optionalNumber(accountRaw.opening_balance ?? accountRaw.openingBalance),
+      closingBalance: optionalNumber(accountRaw.closing_balance ?? accountRaw.closingBalance),
     } : null,
     transactions: txRaw.map((t) => ({
       date: String(t.date ?? ""),
@@ -389,6 +390,12 @@ function ReconCompleteToast({
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
+
+function optionalNumber(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
 
 export default function AccountantReconciliationSessionPage() {
   const params = useParams<{ clientId: string; entityId: string; sessionId: string }>();
@@ -2743,7 +2750,7 @@ export default function AccountantReconciliationSessionPage() {
           <div><span>Total Debits</span></div>
           <strong>{fmtAud(aggregatedSummary.totalDebits)}</strong>
           <small>{selectedRecons.length === 1 && selectedRecons[0].account
-            ? `Opening: ${fmtAud(selectedRecons[0].account.openingBalance)}`
+            ? `Opening: ${selectedRecons[0].account.openingBalance == null ? "not on statement" : fmtAud(selectedRecons[0].account.openingBalance)}`
             : `${selectedRecons.length} statement${selectedRecons.length === 1 ? "" : "s"} selected`}</small>
         </article>
         <article>
@@ -2755,7 +2762,7 @@ export default function AccountantReconciliationSessionPage() {
           <span>Total Credits</span>
           <strong className="is-good-text">{fmtAud(aggregatedSummary.totalCredits)}</strong>
           <small>{selectedRecons.length === 1 && selectedRecons[0].account
-            ? `Closing: ${fmtAud(selectedRecons[0].account.closingBalance)}`
+            ? `Closing: ${selectedRecons[0].account.closingBalance == null ? "not on statement" : fmtAud(selectedRecons[0].account.closingBalance)}`
             : ""}</small>
         </article>
         <article className="recon-kpi-reconciled">
