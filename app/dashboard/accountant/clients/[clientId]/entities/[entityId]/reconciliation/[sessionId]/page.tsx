@@ -2619,7 +2619,7 @@ export default function AccountantReconciliationSessionPage() {
           </div>
         )}
 
-        {statements.length === 0 ? (
+        {statements.length === 0 && isProcessing ? null : statements.length === 0 ? (
           <div
             className={`accountant-document-empty-state${isDragging ? " is-dragging" : ""}`}
             onDragOver={(e) => {

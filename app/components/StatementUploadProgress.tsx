@@ -204,7 +204,7 @@ export async function countPdfPages(file: File): Promise<number> {
 }
 
 const card: React.CSSProperties = {
-  margin: "12px 16px",
+  margin: "16px 0",
   padding: 16,
   border: `1px solid ${BORDER}`,
   borderRadius: 12,
