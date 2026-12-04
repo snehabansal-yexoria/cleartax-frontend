@@ -12,6 +12,7 @@ import {
   useTransition,
 } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import StatementUploadProgress, { countPdfPages } from "@/app/components/StatementUploadProgress";
 import type {
   CoreProperty,
   CoreTransactionCategory,
@@ -420,6 +421,10 @@ export default function AccountantReconciliationSessionPage() {
   // Upload flow
   const [uploadStage, setUploadStage] = useState<UploadStage>({ type: "idle" });
   const fileRef = useRef<HTMLInputElement>(null);
+  // Loader-only state (file name, page estimate, timer start)
+  const [loaderFileName, setLoaderFileName] = useState("");
+  const [loaderPages, setLoaderPages] = useState(0);
+  const [loaderStartedAt, setLoaderStartedAt] = useState<number | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -1461,6 +1466,10 @@ export default function AccountantReconciliationSessionPage() {
         return;
       }
       const token = getToken();
+      setLoaderFileName(file.name);
+      setLoaderPages(0);
+      setLoaderStartedAt(null);
+      void countPdfPages(file).then(setLoaderPages);
       try {
         setUploadStage({ type: "uploading", progress: 10 });
         const presignRes = await fetch(
@@ -1494,6 +1503,7 @@ export default function AccountantReconciliationSessionPage() {
           localStorage.setItem("cleartax_recon_pending", JSON.stringify(stored));
         } catch { /* ignore */ }
 
+        setLoaderStartedAt(Date.now());
         setUploadStage({ type: "streaming", stage: "downloading", pagesDone: 0, pagesTotal: 0, txSoFar: 0 });
         connectSSE(jobId, reconciliationId ?? "");
       } catch (err) {
@@ -2113,32 +2123,10 @@ export default function AccountantReconciliationSessionPage() {
     setReconPage(1);
   }
 
-  function uploadStageLabel(): string {
-    if (uploadStage.type === "uploading") return `Uploading… ${uploadStage.progress}%`;
-    if (uploadStage.type === "starting") return "Starting extraction…";
-    if (uploadStage.type === "streaming") {
-      const m: Record<string, string> = {
-        downloading: "Downloading statement…",
-        splitting: "Splitting pages…",
-        parsing: "Parsing CSV…",
-        extracting: `Extracting transactions… (${uploadStage.pagesDone}/${uploadStage.pagesTotal} pages, ${uploadStage.txSoFar} found)`,
-      };
-      return m[uploadStage.stage] ?? uploadStage.stage;
-    }
-    return "";
-  }
-
   const isProcessing =
     uploadStage.type === "uploading" ||
     uploadStage.type === "starting" ||
     uploadStage.type === "streaming";
-
-  const processingPct =
-    uploadStage.type === "uploading"
-      ? uploadStage.progress
-      : uploadStage.type === "streaming" && uploadStage.pagesTotal > 0
-        ? Math.round((uploadStage.pagesDone / uploadStage.pagesTotal) * 100)
-        : uploadStage.type === "starting" ? 95 : 0;
 
   const candidateMatches = computeCandidateMatches(combinedRows, deferredEntityTxs, optimisticMatches);
   const reconciledCount = Array.from(optimisticMatches.values()).filter((m) => m.status === "confirmed").length;
@@ -2595,12 +2583,19 @@ export default function AccountantReconciliationSessionPage() {
         </div>
 
         {isProcessing && (
-          <div style={{ padding: "12px 16px", borderBottom: "1px solid #e5e7eb" }}>
-            <p style={{ fontSize: 13, color: "#4b5563", margin: "0 0 8px" }}>{uploadStageLabel()}</p>
-            <div style={{ background: "#e5e7eb", borderRadius: 9999, height: 8 }}>
-              <div style={{ background: "#3b82f6", borderRadius: 9999, height: 8, width: `${processingPct}%`, transition: "width 0.3s" }} />
-            </div>
-          </div>
+          <StatementUploadProgress
+            phase={
+              uploadStage.type === "streaming"
+                ? (uploadStage.pagesTotal > 0 && uploadStage.pagesDone >= uploadStage.pagesTotal ? "checking" : "reading")
+                : "uploading"
+            }
+            fileName={loaderFileName}
+            uploadPct={uploadStage.type === "uploading" ? uploadStage.progress : 100}
+            pages={(uploadStage.type === "streaming" && uploadStage.pagesTotal) || loaderPages}
+            pagesDone={uploadStage.type === "streaming" ? uploadStage.pagesDone ?? 0 : 0}
+            txSoFar={uploadStage.type === "streaming" ? uploadStage.txSoFar ?? 0 : 0}
+            readingStartedAt={loaderStartedAt}
+          />
         )}
         {uploadStage.type === "error" && (
           <div style={{ padding: "10px 16px", color: "#dc2626", fontSize: 13, borderBottom: "1px solid #e5e7eb" }}>
