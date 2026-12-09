@@ -59,7 +59,10 @@ export default function AccountantUpcomingPayments({
   showClient,
   addTransactionHref,
   onChanged,
+  refreshKey,
 }: {
+  /** Bumped by the page when its list changed (e.g. a row was marked paid). */
+  refreshKey?: number;
   /** Which reminders to show; empty = every client the accountant manages. */
   scope: ReminderScope;
   /** "this client", "this entity", "this property"; omitted for all clients. */
@@ -111,7 +114,7 @@ export default function AccountantUpcomingPayments({
     return () => {
       cancelled = true;
     };
-  }, [reload]);
+  }, [reload, refreshKey]);
 
   useEffect(() => {
     if (!toast) return;

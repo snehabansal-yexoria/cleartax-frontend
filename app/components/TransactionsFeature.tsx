@@ -77,6 +77,15 @@ import {
 } from "@/src/lib/dropdownRegistry";
 import { displayDateAU, financialYearWarning, formatDateAU } from "@/src/lib/dates";
 import AccountantUpcomingPayments from "@/app/components/upcoming-payments/AccountantUpcomingPayments";
+import { getIdToken as getAuthIdToken } from "@/src/lib/authToken";
+import { PaySheet, type Mode as PaySheetMode } from "@/app/components/upcoming-payments/PaySheet";
+import {
+  daysUntil,
+  isOpenReminder,
+  reminderFromRow,
+  type Row as ReminderRow,
+  type UpcomingPayment,
+} from "@/app/components/upcoming-payments/upcomingPaymentsApi";
 import { useRegularPaymentAuto } from "@/src/lib/useRegularPaymentAuto";
 import { REGULAR_FREQUENCIES, type RegularFrequency } from "@/src/lib/regularPayments";
 
@@ -3236,6 +3245,7 @@ function TransactionTable({
   onView,
   onEdit,
   onDelete,
+  onMarkPaid,
   disabled = false,
   disabledReason,
   sortHandlers,
@@ -3251,6 +3261,8 @@ function TransactionTable({
   onView: (row: DisplayTransactionRow) => void;
   onEdit: (row: DisplayTransactionRow) => void;
   onDelete: (row: DisplayTransactionRow) => void;
+  /** Accountant pages only: shown on rows that are an open payment reminder. */
+  onMarkPaid?: (row: DisplayTransactionRow) => void;
   disabled?: boolean;
   disabledReason?: string;
   sortHandlers?: SortHandlers;
@@ -3474,6 +3486,20 @@ function TransactionTable({
                     </td>
                     <td>
                       <div className="transaction-action-set">
+                        {onMarkPaid && isOpenReminder(row) ? (
+                          <button
+                            type="button"
+                            aria-label="Mark as paid"
+                            title="Mark as paid"
+                            disabled={disabled}
+                            style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+                            onClick={() => onMarkPaid(row)}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           aria-label={`Edit ${row.id}`}
@@ -3644,6 +3670,7 @@ function PropertyTransactionTable({
   onView,
   onEdit,
   onDelete,
+  onMarkPaid,
   disabled = false,
   disabledReason,
   sortHandlers,
@@ -3656,6 +3683,8 @@ function PropertyTransactionTable({
   onView: (row: DisplayTransactionRow) => void;
   onEdit: (row: DisplayTransactionRow) => void;
   onDelete: (row: DisplayTransactionRow) => void;
+  /** Accountant pages only: shown on rows that are an open payment reminder. */
+  onMarkPaid?: (row: DisplayTransactionRow) => void;
   disabled?: boolean;
   disabledReason?: string;
   sortHandlers?: SortHandlers;
@@ -3792,6 +3821,20 @@ function PropertyTransactionTable({
                     </td>
                     <td>
                       <div className="transaction-action-set">
+                        {onMarkPaid && isOpenReminder(displayRow) ? (
+                          <button
+                            type="button"
+                            aria-label="Mark as paid"
+                            title="Mark as paid"
+                            disabled={disabled}
+                            style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+                            onClick={() => onMarkPaid(displayRow)}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           aria-label={`Edit ${row.transactionId}`}
@@ -4684,6 +4727,22 @@ export function AllTransactionsView({
   // The Upcoming payments alert (Mark as paid) belongs to the accountant's
   // pages only; the client dashboard shows the same reminders read-only.
   const showUpcomingPayments = pathname?.startsWith("/dashboard/accountant") ?? false;
+  // Mark as paid straight from a grid row (the same overlay as the alert).
+  const [paying, setPaying] = useState<{ item: UpcomingPayment; mode: PaySheetMode; token: string } | null>(null);
+  const [payToast, setPayToast] = useState("");
+  const openMarkPaid = useCallback(async (row: DisplayTransactionRow) => {
+    try {
+      const token = await getAuthIdToken();
+      setPaying({ item: reminderFromRow(row as unknown as ReminderRow), mode: "choose", token });
+    } catch {
+      setPayToast("Your session has expired. Sign in again.");
+    }
+  }, []);
+  useEffect(() => {
+    if (!payToast) return;
+    const t = window.setTimeout(() => setPayToast(""), 6000);
+    return () => window.clearTimeout(t);
+  }, [payToast]);
   const contextId =
     context.kind === "client"
       ? context.clientId
@@ -5429,7 +5488,30 @@ export function AllTransactionsView({
           showClient={context.kind === "none" && !(filters.client && filters.client !== "all")}
           addTransactionHref={addTransactionTargetHref}
           onChanged={() => setListVersion((v) => v + 1)}
+          refreshKey={listVersion}
         />
+      )}
+      {paying && (
+        <PaySheet
+          token={paying.token}
+          item={{ ...paying.item, days: daysUntil(paying.item.dueDate) }}
+          mode={paying.mode}
+          phone={false}
+          addTransactionHref={addTransactionTargetHref}
+          clientName={paying.item.clientName || undefined}
+          onMode={(mode) => setPaying((p) => (p ? { ...p, mode } : p))}
+          onClose={() => setPaying(null)}
+          onDone={(text) => {
+            setPaying(null);
+            setPayToast(text);
+            setListVersion((v) => v + 1);
+          }}
+        />
+      )}
+      {payToast && (
+        <div className="upd-toast" role="status">
+          {payToast}
+        </div>
       )}
       <div className="transaction-tabs">
         <button
@@ -5661,6 +5743,7 @@ export function AllTransactionsView({
               onView={(row) => openTransactionDetail(row, "view")}
               onEdit={(row) => openTransactionDetail(row, "edit")}
               onDelete={(row) => deleteTransaction(row)}
+              onMarkPaid={showUpcomingPayments ? openMarkPaid : undefined}
               disabled={addTransactionDisabled}
               disabledReason={addTransactionDisabledReason}
               expandedRowIds={grain === "top" ? expandedRowIds : undefined}
@@ -5677,6 +5760,7 @@ export function AllTransactionsView({
               onView={(row) => openTransactionDetail(row, "view")}
               onEdit={(row) => openTransactionDetail(row, "edit")}
               onDelete={(row) => deleteTransaction(row)}
+              onMarkPaid={showUpcomingPayments ? openMarkPaid : undefined}
               disabled={addTransactionDisabled}
               disabledReason={addTransactionDisabledReason}
               // Expansion belongs to the Bills view only. In Tax lines the
