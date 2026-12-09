@@ -537,7 +537,7 @@ export default function Home() {
           {/* Mobile Floating Pill: Top */}
           <div className="ct-mobile-top-pill">
             <span className="dot" />
-            <span>Live Equity: +$340k</span>
+            <span>Live Equity: <span className="highlight">+$340k</span></span>
           </div>
 
           {/* Mobile Floating Pill: Bottom */}
