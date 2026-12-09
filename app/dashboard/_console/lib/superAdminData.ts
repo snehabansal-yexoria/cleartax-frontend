@@ -110,6 +110,26 @@ export function currentAdmin(row: OrganisationRow) {
   return newestFirst.find((admin) => !isPendingStatus(admin.status)) ?? newestFirst[0] ?? null;
 }
 
+/** One admin taking over an organisation: the previous admin (if any) and the new one. */
+export type AdminChange = { id: string; orgId: string; orgName: string; from: InvitedUser | null; to: InvitedUser; at: string | null };
+
+/** Every admin hand-over across the given organisations, newest first. */
+export function adminChanges(rows: OrganisationRow[]): AdminChange[] {
+  return rows
+    .flatMap((row) => {
+      const ordered = [...row.admins].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+      return ordered.map((admin, index) => ({
+        id: `${row.id}:${admin.id}`,
+        orgId: row.id,
+        orgName: row.name,
+        from: ordered[index - 1] ?? null,
+        to: admin,
+        at: admin.createdAt,
+      }));
+    })
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
 export function orgAddress(org: Organisation) {
   const locality = [org.city, [org.state, org.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   return [org.addressLine1, locality].filter(Boolean).join(", ");

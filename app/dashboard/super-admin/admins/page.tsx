@@ -7,7 +7,6 @@ import { DataTable } from "../../_console/components/DataTable";
 import { ExportMenu } from "../../_console/components/ExportMenu";
 import { PlusIcon } from "../../_console/components/icons";
 import {
-  ApiPending,
   Badge,
   Card,
   EmptyState,
@@ -21,19 +20,16 @@ import {
   Person,
   SearchField,
   SelectField,
-  StatusBadge,
 } from "../../_console/components/ui";
 import { formatDate, formatNumber, formatRelative } from "../../_console/lib/format";
 import { SHOW_SAMPLE_DATA, adminAuth } from "../../_console/lib/sampleData";
 import {
-  ORG_STATUS_LABEL,
   currentAdmin,
   isPendingStatus,
   joinOrganisations,
   useAdmins,
   useOrganisations,
   type InvitedUser,
-  type OrgStatus,
   type OrganisationRow,
 } from "../../_console/lib/superAdminData";
 
@@ -43,8 +39,6 @@ export default function SuperAdminAdminsPage() {
   const orgs = useOrganisations();
   const admins = useAdmins();
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("all");
-  const [orgStatus, setOrgStatus] = useState<OrgStatus | "all">("all");
   const [mfa, setMfa] = useState<"any" | "on" | "off">("any");
   const [login, setLogin] = useState<"any" | "7d" | "30d" | "never">("any");
   const [now] = useState(() => Date.now());
@@ -58,9 +52,6 @@ export default function SuperAdminAdminsPage() {
   const visible = list.filter((admin) => {
     const needle = query.trim().toLowerCase();
     if (needle && !`${admin.name} ${admin.email} ${admin.organizationName}`.toLowerCase().includes(needle)) return false;
-    if (status === "active" && isPendingStatus(admin.status)) return false;
-    if (status === "pending" && !isPendingStatus(admin.status)) return false;
-    if (orgStatus !== "all" && orgFor(admin)?.status !== orgStatus) return false;
     const auth = adminAuth(admin);
     if (mfa !== "any" && (!auth || auth.mfa !== (mfa === "on"))) return false;
     if (login !== "any") {
@@ -73,8 +64,7 @@ export default function SuperAdminAdminsPage() {
   });
   const loading = admins.isLoading || orgs.isLoading;
   const thisYear = new Date().getFullYear();
-  const pending = list.filter((a) => isPendingStatus(a.status)).length;
-  const mfaOn = SHOW_SAMPLE_DATA ? list.filter((a) => adminAuth(a)?.mfa).length : null;
+  const withoutAdmin = rows.filter((row) => row.admins.length === 0).length;
 
   return (
     <>
@@ -91,7 +81,6 @@ export default function SuperAdminAdminsPage() {
                   { header: "Name", value: (a: InvitedUser) => a.name },
                   { header: "Email", value: (a: InvitedUser) => a.email },
                   { header: "Organisation", value: (a: InvitedUser) => a.organizationName },
-                  { header: "Status", value: (a: InvitedUser) => (isPendingStatus(a.status) ? "Invite pending" : "Active") },
                   { header: "Admin since", value: (a: InvitedUser) => formatDate(a.createdAt) },
                   { header: "MFA", value: (a: InvitedUser) => (adminAuth(a) ? (adminAuth(a)?.mfa ? "On" : "Off") : "") },
                   { header: "Last login", value: (a: InvitedUser) => formatDate(adminAuth(a)?.lastLogin) },
@@ -111,17 +100,10 @@ export default function SuperAdminAdminsPage() {
 
       <KpiGrid>
         <Kpi label="Admins" loading={loading} value={formatNumber(list.length)} hint="one per organisation" />
-        <Kpi label="Active" tone="good" loading={loading} value={formatNumber(list.length - pending)} />
-        <Kpi label="Invite pending" tone="warn" loading={loading} value={formatNumber(pending)} hint="not yet accepted" />
-        <Kpi
-          label="MFA on"
-          tone={mfaOn != null && mfaOn < list.length - pending ? "warn" : undefined}
-          loading={loading}
-          value={formatNumber(mfaOn)}
-          hint={mfaOn == null ? <ApiPending>{AUTH_REASON}</ApiPending> : `of ${formatNumber(list.length - pending)} active admins`}
-        />
+        <Kpi label="Organisations without an admin" loading={loading} value={formatNumber(withoutAdmin)} hint={`of ${formatNumber(rows.length)} organisations`} />
         <Kpi
           label="Changed this year"
+          hint={`new admins in ${thisYear}`}
           loading={loading}
           value={formatNumber(list.filter((a) => a.createdAt && new Date(a.createdAt).getFullYear() === thisYear).length)}
         />
@@ -129,29 +111,6 @@ export default function SuperAdminAdminsPage() {
 
       <FilterBar>
         <SearchField id="ad-q" value={query} onChange={setQuery} placeholder="Name, email or organisation" />
-        <SelectField
-          id="ad-status"
-          label="Status"
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: "all", label: "All statuses" },
-            { value: "active", label: "Active" },
-            { value: "pending", label: "Invite pending" },
-          ]}
-        />
-        <SelectField
-          id="ad-org-status"
-          label="Organisation status"
-          value={orgStatus}
-          onChange={setOrgStatus}
-          options={[
-            { value: "all", label: "All" },
-            { value: "active", label: "Active" },
-            { value: "onboarding", label: "Onboarding" },
-            { value: "suspended", label: "Suspended" },
-          ]}
-        />
         {SHOW_SAMPLE_DATA ? (
           <>
             <SelectField
@@ -212,17 +171,13 @@ export default function SuperAdminAdminsPage() {
                 const org = orgFor(a);
                 if (!org) return a.organizationName || <span className="cpc-muted">Unassigned</span>;
                 return (
-                  <span style={{ display: "inline-flex", gap: "0.5em", alignItems: "center", flexWrap: "wrap" }}>
-                    <Link className="cpc-person-name" href={`/dashboard/super-admin/organisations/${encodeURIComponent(org.id)}`}>
-                      {org.name}
-                    </Link>
-                    {org.status !== "active" ? <Badge tone={ORG_STATUS_LABEL[org.status].tone}>{ORG_STATUS_LABEL[org.status].label}</Badge> : null}
-                  </span>
+                  <Link className="cpc-person-name" href={`/dashboard/super-admin/organisations/${encodeURIComponent(org.id)}`}>
+                    {org.name}
+                  </Link>
                 );
               },
               sortValue: (a) => a.organizationName,
             },
-            { id: "status", header: "Status", cell: (a) => <StatusBadge status={a.status} />, sortValue: (a) => a.status },
             {
               id: "mfa",
               header: "MFA",

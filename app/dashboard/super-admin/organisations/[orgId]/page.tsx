@@ -2,6 +2,9 @@
 
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import Link from "next/link";
+import { workspacePath } from "../../../_console/components/Workspace";
+import { lastChange, orgLists, type OrgList } from "../../../_console/lib/workspaceData";
 import { ChangeAdminDialog } from "../../../_console/components/ChangeAdminDialog";
 import { DataTable } from "../../../_console/components/DataTable";
 import { ExportMenu } from "../../../_console/components/ExportMenu";
@@ -23,14 +26,11 @@ import {
   Person,
   Presets,
   Skeleton,
-  StatusBadge,
 } from "../../../_console/components/ui";
 import { formatCompactMoney, formatDate, formatDateTime, formatNumber, initials } from "../../../_console/lib/format";
 import { adminAuth, changeReason, lastTwelveMonths, orgMetrics, orgPeople, type SampleRm } from "../../../_console/lib/sampleData";
 import {
-  ORG_STATUS_LABEL,
   currentAdmin,
-  isPendingStatus,
   joinOrganisations,
   orgAddress,
   useAdmins,
@@ -71,6 +71,7 @@ export default function SuperAdminOrganisationDetailPage() {
   const metrics = row ? orgMetrics(row.id) : null;
   const people = useMemo(() => (row ? orgPeople(row.id) : []), [row]);
   const auth = admin ? adminAuth(admin) : null;
+  const lists = useMemo(() => (row ? orgLists(row.id, admin?.name || admin?.email) : []), [row, admin]);
   const months = useMemo(() => lastTwelveMonths(), []);
   const shown = PERIOD_MONTHS[periodId];
   const kpi = (value: number | undefined, money = false) => (metrics ? (money ? formatCompactMoney(value) : formatNumber(value)) : "—");
@@ -115,11 +116,6 @@ export default function SuperAdminOrganisationDetailPage() {
                 <span className="cpc-card-title" style={{ fontSize: "1.3em" }}>
                   {name}
                 </span>
-                {row ? (
-                  <Badge tone={ORG_STATUS_LABEL[row.status].tone} dot>
-                    {ORG_STATUS_LABEL[row.status].label}
-                  </Badge>
-                ) : null}
               </div>
               <div className="cpc-small cpc-muted" style={{ display: "flex", gap: "1.3em", flexWrap: "wrap" }}>
                 {row?.email ? <span>{row.email}</span> : null}
@@ -142,7 +138,6 @@ export default function SuperAdminOrganisationDetailPage() {
                 context: [
                   `Contact: ${row?.email ?? ""}`,
                   `Address: ${address}`,
-                  `Status: ${row ? ORG_STATUS_LABEL[row.status].label : ""}`,
                 ],
                 columns: [
                   { header: "Admin", value: (a: HistoryRow) => a.name },
@@ -211,10 +206,6 @@ export default function SuperAdminOrganisationDetailPage() {
                 </div>
               </div>
               <dl className="cpc-dl">
-                <dt>Status</dt>
-                <dd>
-                  <StatusBadge status={admin.status} />
-                </dd>
                 <dt>Admin since</dt>
                 <dd>{formatDate(admin.createdAt)}</dd>
                 <dt>Phone</dt>
@@ -292,6 +283,66 @@ export default function SuperAdminOrganisationDetailPage() {
 
       <Card
         flush
+        title="Account codes, categories & lists"
+        meta="What this organisation runs on, and when its admin last changed each list"
+        actions={
+          <Link className="cpc-btn cpc-btn-sm" href={workspacePath(orgId, "data-settings")}>
+            View &amp; edit values
+          </Link>
+        }
+      >
+        <DataTable<OrgList>
+          caption="Lists in use"
+          loading={loading}
+          rows={lists}
+          rowKey={(list) => list.id}
+          empty={<EmptyState title="No lists yet">This organisation&apos;s lists appear here once the data-settings API is connected.</EmptyState>}
+          columns={[
+            {
+              id: "list",
+              header: "List",
+              cell: (list) => (
+                <Link className="cpc-person-name" href={workspacePath(orgId, "data-settings")}>
+                  {list.name}
+                </Link>
+              ),
+            },
+            { id: "values", header: "Values", align: "right", cell: (list) => <span className="cpc-num">{formatNumber(list.values.length)}</span> },
+            {
+              id: "sample",
+              header: "In use",
+              wrap: true,
+              cell: (list) => (
+                <span className="cpc-small cpc-muted">
+                  {list.values
+                    .slice(0, 4)
+                    .map((value) => (value.code ? `${value.code} ${value.name}` : value.name))
+                    .join(", ")}
+                  {list.values.length > 4 ? ` +${list.values.length - 4} more` : ""}
+                </span>
+              ),
+            },
+            {
+              id: "changed",
+              header: "Last changed",
+              cell: (list) => {
+                const last = lastChange(list);
+                return last ? (
+                  <div>
+                    <div className="cpc-small">{formatDate(last.changedAt)}</div>
+                    <div className="cpc-person-sub">{last.changedBy}</div>
+                  </div>
+                ) : (
+                  <span className="cpc-muted">—</span>
+                );
+              },
+            },
+          ]}
+        />
+      </Card>
+
+      <Card
+        flush
         title="Admin history"
         meta="Everyone who has been admin of this organisation"
         actions={
@@ -326,9 +377,7 @@ export default function SuperAdminOrganisationDetailPage() {
               header: "To",
               cell: (a) =>
                 a.isCurrent ? (
-                  <Badge tone="green">Current</Badge>
-                ) : isPendingStatus(a.status) && !a.to ? (
-                  <StatusBadge status={a.status} />
+                  <span className="cpc-small cpc-strong">Current</span>
                 ) : (
                   <span className="cpc-small">{formatDate(a.to)}</span>
                 ),
@@ -338,18 +387,6 @@ export default function SuperAdminOrganisationDetailPage() {
               id: "reason",
               header: "Reason",
               cell: (a) => <span className="cpc-muted">{a.isCurrent ? "—" : changeReason(a.id) ?? "—"}</span>,
-            },
-            {
-              id: "account",
-              header: "Previous admin's account",
-              cell: (a) =>
-                a.isCurrent ? (
-                  <span className="cpc-muted">—</span>
-                ) : isPendingStatus(a.status) ? (
-                  <span className="cpc-small cpc-muted">Invite pending</span>
-                ) : (
-                  <Badge tone="gray">Deactivated</Badge>
-                ),
             },
           ]}
         />

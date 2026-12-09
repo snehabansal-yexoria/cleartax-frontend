@@ -2,11 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { DataTable } from "../../_console/components/DataTable";
-import { Badge, Card, EmptyState, Field, FilterBar, Kpi, KpiGrid, PageHeader, Presets, SearchField, SelectField } from "../../_console/components/ui";
-import { formatNumber } from "../../_console/lib/format";
+import { Badge, Card, EmptyState, Field, FilterBar, PageHeader, Presets, SearchField, SelectField } from "../../_console/components/ui";
 import { SAMPLE_AUDIT, type AuditEvent, type AuditKind } from "../../_console/lib/workspaceData";
 
-type Range = "today" | "7d" | "30d" | "fy";
+type Range = "today" | "7d" | "30d" | "fy" | "custom";
 
 const KIND_TONE: Record<AuditKind, "blue" | "gray" | "red" | "purple" | "teal"> = {
   "Data change": "blue",
@@ -15,8 +14,19 @@ const KIND_TONE: Record<AuditKind, "blue" | "gray" | "red" | "purple" | "teal"> 
   "Admin action": "purple",
   "Sign-in": "teal",
 };
-const KINDS = Object.keys(KIND_TONE) as AuditKind[];
-const MAX_DAYS: Record<Range, number> = { today: 0, "7d": 6, "30d": 29, fy: 365 };
+const MAX_DAYS: Record<Exclude<Range, "custom">, number> = { today: 0, "7d": 6, "30d": 29, fy: 365 };
+
+/** yyyy-mm-dd for a date input, in local time. */
+function isoDay(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function eventDay(event: AuditEvent, today: Date) {
+  const day = new Date(today);
+  day.setDate(day.getDate() - event.daysAgo);
+  return isoDay(day);
+}
 
 function whenLabel(event: AuditEvent) {
   if (event.daysAgo === 0) return `Today, ${event.time}`;
@@ -28,34 +38,30 @@ export default function SuperAdminAuditPage() {
   const [range, setRange] = useState<Range>("7d");
   const [query, setQuery] = useState("");
   const [org, setOrg] = useState("all");
-  const [kind, setKind] = useState<"all" | AuditKind>("all");
+  const [today] = useState(() => new Date());
+  const [from, setFrom] = useState(() => isoDay(new Date(Date.now() - 6 * 86_400_000)));
+  const [to, setTo] = useState(() => isoDay(new Date()));
   const [role, setRole] = useState("all");
 
   const orgs = useMemo(() => [...new Set(SAMPLE_AUDIT.map((event) => event.org))].sort(), []);
   const roles = useMemo(() => [...new Set(SAMPLE_AUDIT.map((event) => event.role).filter((value) => value !== "—"))].sort(), []);
 
-  const inRange = SAMPLE_AUDIT.filter((event) => event.daysAgo <= MAX_DAYS[range]);
+  const inRange = SAMPLE_AUDIT.filter((event) => {
+    if (range !== "custom") return event.daysAgo <= MAX_DAYS[range];
+    const day = eventDay(event, today);
+    return (!from || day >= from) && (!to || day <= to);
+  });
   const visible = inRange.filter((event) => {
     const needle = query.trim().toLowerCase();
     if (needle && !`${event.what} ${event.who} ${event.before} ${event.after} ${event.org}`.toLowerCase().includes(needle)) return false;
     if (org !== "all" && event.org !== org) return false;
-    if (kind !== "all" && event.kind !== kind) return false;
     if (role !== "all" && event.role !== role) return false;
     return true;
   });
-  const countKind = (value: AuditKind) => inRange.filter((event) => event.kind === value).length;
 
   return (
     <>
       <PageHeader title="Audit log" subtitle="Every data change, export, failed sign-in and admin action across every organisation. Read-only." />
-
-      <KpiGrid>
-        <Kpi label="Events" value={formatNumber(inRange.length)} hint={`${orgs.length} organisations`} />
-        <Kpi label="Data changes" value={formatNumber(countKind("Data change"))} hint="added, edited, deleted" />
-        <Kpi label="Exports" value={formatNumber(countKind("Export"))} hint="files downloaded" />
-        <Kpi label="Failed access" value={formatNumber(countKind("Failed access"))} hint="wrong password · blocked screen" />
-        <Kpi label="Admin actions" value={formatNumber(countKind("Admin action"))} hint="roles, permissions, rules" />
-      </KpiGrid>
 
       <FilterBar>
         <Field label="Time">
@@ -68,12 +74,22 @@ export default function SuperAdminAuditPage() {
               { id: "7d", label: "Last 7 days" },
               { id: "30d", label: "Last 30 days" },
               { id: "fy", label: "This FY" },
+              { id: "custom", label: "Custom" },
             ]}
           />
         </Field>
+        {range === "custom" ? (
+          <>
+            <Field label="From" htmlFor="au-from">
+              <input id="au-from" type="date" className="cpc-input" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+            </Field>
+            <Field label="To" htmlFor="au-to">
+              <input id="au-to" type="date" className="cpc-input" value={to} min={from || undefined} max={isoDay(today)} onChange={(e) => setTo(e.target.value)} />
+            </Field>
+          </>
+        ) : null}
         <SearchField id="au-q" value={query} onChange={setQuery} placeholder="Record, value, email" />
         <SelectField id="au-o" label="Organisation" value={org} onChange={setOrg} options={[{ value: "all", label: "All organisations" }, ...orgs.map((value) => ({ value, label: value }))]} />
-        <SelectField id="au-k" label="Kind" value={kind} onChange={setKind} options={[{ value: "all", label: "All kinds" }, ...KINDS.map((value) => ({ value, label: value }))]} />
         <SelectField id="au-r" label="Role" value={role} onChange={setRole} options={[{ value: "all", label: "All roles" }, ...roles.map((value) => ({ value, label: value }))]} />
       </FilterBar>
 

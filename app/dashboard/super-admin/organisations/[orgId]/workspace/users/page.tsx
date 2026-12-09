@@ -3,10 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { requestPasswordReset } from "@/src/lib/auth";
 import { Dialog } from "../../../../../_console/components/Dialog";
-import { WorkspaceBanner, useWorkspaceOrg, workspacePath } from "../../../../../_console/components/Workspace";
+import { useWorkspaceOrg, workspacePath } from "../../../../../_console/components/Workspace";
 import { BackLink } from "../../../../../_console/components/ui";
 import {
-  Badge,
   Card,
   EmptyState,
   Field,
@@ -25,10 +24,9 @@ import { formatDate } from "../../../../../_console/lib/format";
 import { isSampleId } from "../../../../../_console/lib/sampleData";
 import { isPendingStatus } from "../../../../../_console/lib/superAdminData";
 import { invalidateResource } from "../../../../../_console/lib/useResource";
-import { sampleUsers, type WsAccount, type WsRole, type WsUser } from "../../../../../_console/lib/workspaceData";
+import { sampleUsers, type WsRole, type WsUser } from "../../../../../_console/lib/workspaceData";
 
 const ROLE_OPTIONS: WsRole[] = ["Admin", "Relationship manager", "Accountant", "Client"];
-const ACCOUNT_TONE: Record<WsAccount, "green" | "amber" | "gray"> = { Active: "green", Invited: "amber", Disabled: "gray" };
 const REASONS = ["Left the firm", "On leave", "Security concern", "Other"];
 
 type DialogState =
@@ -40,10 +38,9 @@ type DialogState =
   | null;
 
 export default function WorkspaceUsersPage() {
-  const { org, rows, loading } = useWorkspaceOrg();
+  const { org, loading } = useWorkspaceOrg();
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | WsRole>("all");
-  const [accountFilter, setAccountFilter] = useState<"all" | WsAccount>("all");
   const [dialog, setDialog] = useState<DialogState>(null);
   const [overrides, setOverrides] = useState<Record<string, Partial<WsUser>>>({});
   const [created, setCreated] = useState<WsUser[]>([]);
@@ -93,17 +90,10 @@ export default function WorkspaceUsersPage() {
     const needle = query.trim().toLowerCase();
     if (needle && !`${user.name} ${user.email}`.toLowerCase().includes(needle)) return false;
     if (roleFilter !== "all" && user.role !== roleFilter) return false;
-    if (accountFilter !== "all" && user.account !== accountFilter) return false;
     return true;
   });
 
   const count = (role: WsRole) => users.filter((user) => user.role === role);
-  const summary = (list: WsUser[]) => {
-    const active = list.filter((user) => user.account === "Active").length;
-    const invited = list.filter((user) => user.account === "Invited").length;
-    const disabled = list.filter((user) => user.account === "Disabled").length;
-    return [`${active} active`, invited ? `${invited} invited` : "", disabled ? `${disabled} disabled` : ""].filter(Boolean).join(" · ");
-  };
 
   function open(next: DialogState) {
     setError("");
@@ -180,12 +170,11 @@ export default function WorkspaceUsersPage() {
     exportRows(format, {
       title: `${org?.name ?? "Organisation"} · users`,
       filename: "users",
-      context: [`Role: ${roleFilter === "all" ? "All" : roleFilter}`, `Account: ${accountFilter === "all" ? "All" : accountFilter}`],
+      context: [`Role: ${roleFilter === "all" ? "All" : roleFilter}`],
       columns: [
         { header: "Name", value: (user: WsUser) => user.name },
         { header: "Email", value: (user: WsUser) => user.email },
         { header: "Role", value: (user: WsUser) => user.role },
-        { header: "Account", value: (user: WsUser) => user.account },
         { header: "Last sign-in", value: (user: WsUser) => user.lastSignIn },
         { header: "Created", value: (user: WsUser) => user.created },
       ],
@@ -197,7 +186,6 @@ export default function WorkspaceUsersPage() {
   const d = dialog;
   return (
     <>
-      <WorkspaceBanner org={org} rows={rows} section="users" />
       <BackLink href={workspacePath(org?.id ?? "")}>Back to {org?.name ?? "organisation"}</BackLink>
       <PageHeader
         title="Users & roles"
@@ -216,26 +204,14 @@ export default function WorkspaceUsersPage() {
 
       <KpiGrid>
         <Kpi label="Admins" loading={loading} value={count("Admin").length} hint={count("Admin")[0]?.name ?? "none yet"} />
-        <Kpi label="Relationship managers" loading={loading} value={count("Relationship manager").length} hint={summary(count("Relationship manager"))} />
-        <Kpi label="Accountants" loading={loading} value={count("Accountant").length} hint={summary(count("Accountant"))} />
-        <Kpi label="Clients" loading={loading} value={count("Client").length} hint={summary(count("Client"))} />
+        <Kpi label="Relationship managers" loading={loading} value={count("Relationship manager").length} hint="leading accountant teams" />
+        <Kpi label="Accountants" loading={loading} value={count("Accountant").length} hint="in this organisation" />
+        <Kpi label="Clients" loading={loading} value={count("Client").length} hint="in this organisation" />
       </KpiGrid>
 
       <FilterBar>
         <SearchField id="wu-q" value={query} onChange={setQuery} placeholder="Name or email" />
         <SelectField id="wu-r" label="Role" value={roleFilter} onChange={setRoleFilter} options={[{ value: "all", label: "All roles" }, ...ROLE_OPTIONS.map((role) => ({ value: role, label: role }))]} />
-        <SelectField
-          id="wu-a"
-          label="Account"
-          value={accountFilter}
-          onChange={setAccountFilter}
-          options={[
-            { value: "all", label: "All" },
-            { value: "Active", label: "Active" },
-            { value: "Invited", label: "Invited" },
-            { value: "Disabled", label: "Disabled" },
-          ]}
-        />
       </FilterBar>
 
       <Card flush>
@@ -249,16 +225,6 @@ export default function WorkspaceUsersPage() {
           columns={[
             { id: "name", header: "Person", cell: (user) => <Person name={user.name} sub={user.email} />, sortValue: (user) => user.name },
             { id: "role", header: "Role", cell: (user) => user.role, sortValue: (user) => user.role },
-            {
-              id: "account",
-              header: "Account",
-              cell: (user) => (
-                <Badge tone={ACCOUNT_TONE[user.account]} dot>
-                  {user.account}
-                </Badge>
-              ),
-              sortValue: (user) => user.account,
-            },
             { id: "last", header: "Last sign-in", cell: (user) => <span className="cpc-small">{user.lastSignIn}</span> },
             { id: "created", header: "Created", cell: (user) => <span className="cpc-small cpc-muted">{user.created}</span> },
             {
@@ -457,7 +423,7 @@ export default function WorkspaceUsersPage() {
           </div>
         </Field>
         <p className="cpc-small cpc-muted">
-          {visible.length} people · name, email, role, account status, last sign-in, created
+          {visible.length} people · name, email, role, last sign-in, created
         </p>
       </Dialog>
 
