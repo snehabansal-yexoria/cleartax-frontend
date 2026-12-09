@@ -3679,3 +3679,28 @@ html {
 
 
 
+
+/* ==========================================================================
+   CLIENT DASHBOARD SCREENSHOTS
+   Real client dashboard captures: the desktop shot everywhere, swapped for
+   the phone shot on small screens so it isn't a tiny, unreadable desktop.
+   ========================================================================== */
+.ct-shot-mobile {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  .ct-shot-desktop {
+    display: none !important;
+  }
+
+  .ct-shot-mobile {
+    display: block !important;
+    width: min(100%, 300px) !important;
+    height: auto !important;
+    margin: 0 auto !important;
+    border-radius: 28px !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.18) !important;
+  }
+}
