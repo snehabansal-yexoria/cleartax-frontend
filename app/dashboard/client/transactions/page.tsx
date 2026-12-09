@@ -21,7 +21,7 @@ import type {
   CoreTransactionListItem,
   CoreTransactionTotals,
 } from "@/src/lib/coreApi";
-import { formatDateAU } from "@/src/lib/dates";
+import { formatDateAU, localISODate } from "@/src/lib/dates";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -625,8 +625,8 @@ function ClientTransactionsContent() {
   const today = new Date();
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  const todayStr = today.toISOString().split('T')[0];
-  const yesterdayStr = yesterday.toISOString().split('T')[0];
+  const todayStr = localISODate(today);
+  const yesterdayStr = localISODate(yesterday);
 
   const listData = transactions.map(toListRow);
 
@@ -639,7 +639,7 @@ function ClientTransactionsContent() {
     const d = new Date(raw);
     if (Number.isNaN(d.getTime())) return raw;
 
-    const dayStr = d.toISOString().split('T')[0];
+    const dayStr = localISODate(d);
     const time = d.toLocaleTimeString("en-AU", {
       hour: "numeric",
       minute: "2-digit",

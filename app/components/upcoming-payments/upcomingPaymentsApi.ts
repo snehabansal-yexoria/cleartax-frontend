@@ -10,23 +10,15 @@ import { formatAmountAU } from "@/src/lib/currency";
  * metadata.alert_name (ClientAddTransactionViewNew). Amount, category,
  * property and entity come from that transaction.
  *
- * Today (existing endpoints only):
- *   GET  /api/transactions?sort=date&dir=desc&limit=200   reminders are filtered from these rows
- *   GET  /api/transactions?sort=date&dir=desc&limit=50&search=   payments to link
- *   POST /api/entities/{entityId}/transactions            "Add a new transaction"
+ * Endpoints (all through the Next BFF → Go API):
+ *   GET  /api/transactions?regular_payment=true     reminders (open ones kept below)
+ *   GET  /api/transactions?client_id=&search=       payments to link
+ *   POST /api/entities/{entityId}/transactions      "Add a new transaction"
+ *                                                   (metadata.paid_reminder_id closes it in the same tx)
+ *   POST /api/reminders/{id}/{mark-paid|dismiss|reopen}
  *
- * For the backend to add (see docs/UPCOMING_PAYMENTS_UI_HANDOFF.md):
- *   GET  /api/reminders?status=open
- *   POST /api/reminders/{transactionId}/mark-paid  { transactionId }   (the payment)
- *   POST /api/reminders/{transactionId}/dismiss
- *   POST /api/reminders/{transactionId}/reopen     (Undo)
- * Closing a reminder should set metadata.reminder_status to "paid" or
- * "dismissed" on the reminder's transaction, so the list below skips it.
- *
- * Until those POST routes exist they answer 404. The UI then remembers the
- * cleared reminder in this browser only (localStorage), so the flow can be
- * used and tested; it comes back on another device. Remove the fallback once
- * the routes are live.
+ * State lives on the reminder's metadata.reminder_status (paid | dismissed |
+ * absent = open), so every surface sees the same thing on its next fetch.
  */
 
 export type UpcomingPayment = {
@@ -64,7 +56,7 @@ export type ReminderScope = {
   propertyId?: string;
 };
 
-type Row = {
+export type Row = {
   id: string;
   clientId?: string;
   clientName?: string;
@@ -83,26 +75,6 @@ type Row = {
   metadata: Record<string, unknown>;
   source?: string;
 };
-
-const CLEARED_KEY = "cp-upcoming-payments-cleared";
-
-function readCleared(): string[] {
-  try {
-    const raw = window.localStorage.getItem(CLEARED_KEY);
-    const list = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeCleared(ids: string[]) {
-  try {
-    window.localStorage.setItem(CLEARED_KEY, JSON.stringify(ids));
-  } catch {
-    /* private mode: nothing to remember */
-  }
-}
 
 async function getPage(token: string, query: string): Promise<{ items: Row[]; total: number | null }> {
   const res = await fetch(`/api/transactions?${query}`, {
@@ -132,12 +104,42 @@ function truthy(v: unknown): boolean {
   return v === true || v === "true" || v === 1 || v === "1";
 }
 
+/** True when this list row is an open payment reminder (Mark as paid applies). */
+export function isOpenReminder(r: { metadata?: Record<string, unknown> | null }): boolean {
+  const m = r.metadata ?? {};
+  const due = typeof m.due_date === "string" ? m.due_date.slice(0, 10) : "";
+  const status = typeof m.reminder_status === "string" ? m.reminder_status : "";
+  return truthy(m.is_regular_payment) && /^\d{4}-\d{2}-\d{2}$/.test(due) && !status;
+}
+
+/** A transaction-list row as an UpcomingPayment. Call only when isOpenReminder(r). */
+export function reminderFromRow(r: Row): UpcomingPayment {
+  const m = r.metadata ?? {};
+  const alert = typeof m.alert_name === "string" && m.alert_name.trim() ? m.alert_name.trim() : "";
+  const propertyNames = r.propertyNames ?? [];
+  const fallbackName = [r.subcategoryName || r.categoryName, propertyNames[0]].filter(Boolean).join(" - ");
+  return {
+    id: r.id,
+    clientId: r.clientId ?? "",
+    clientName: r.clientName ?? "",
+    alertName: alert || fallbackName || r.description || "Payment",
+    dueDate: String(m.due_date).slice(0, 10),
+    amount: Math.abs(Number(r.grossAmount) || 0),
+    type: r.type,
+    categoryId: r.categoryId,
+    categoryName: r.categoryName,
+    subcategoryId: r.subcategoryId,
+    subcategoryName: r.subcategoryName,
+    entityId: r.entityId,
+    entityName: r.entityName,
+    propertyIds: r.propertyIds ?? [],
+    propertyNames,
+  };
+}
+
 /**
- * Open reminders, closest due date first.
- *
- * Reads the newest `maxRows` transactions in the scope (200 a page) and keeps
- * the ones saved as a regular payment. GET /api/reminders will replace this
- * once the backend serves it.
+ * Open reminders in the scope, closest due date first. The Go API filters to
+ * regular payments (regular_payment=true); closed ones are dropped here.
  */
 export async function loadUpcomingPayments(
   token: string,
@@ -146,42 +148,21 @@ export async function loadUpcomingPayments(
 ): Promise<UpcomingPayment[]> {
   const rows: Row[] = [];
   for (let offset = 0; offset < maxRows; offset += PAGE) {
-    const q = new URLSearchParams({ sort: "date", dir: "desc", limit: String(PAGE), offset: String(offset) });
+    const q = new URLSearchParams({
+      regular_payment: "true",
+      sort: "date",
+      dir: "desc",
+      limit: String(PAGE),
+      offset: String(offset),
+    });
     scopeParams(scope, q);
     const page = await getPage(token, q.toString());
     rows.push(...page.items);
     if (page.items.length < PAGE || (page.total !== null && offset + PAGE >= page.total)) break;
   }
-  const cleared = new Set(readCleared());
   return rows
-    .filter((r) => {
-      const m = r.metadata ?? {};
-      const due = typeof m.due_date === "string" ? m.due_date.slice(0, 10) : "";
-      const status = typeof m.reminder_status === "string" ? m.reminder_status : "";
-      return truthy(m.is_regular_payment) && /^\d{4}-\d{2}-\d{2}$/.test(due) && !status && !cleared.has(r.id);
-    })
-    .map((r) => {
-      const m = r.metadata;
-      const alert = typeof m.alert_name === "string" && m.alert_name.trim() ? m.alert_name.trim() : "";
-      const fallbackName = [r.subcategoryName || r.categoryName, r.propertyNames[0]].filter(Boolean).join(" - ");
-      return {
-        id: r.id,
-        clientId: r.clientId ?? "",
-        clientName: r.clientName ?? "",
-        alertName: alert || fallbackName || r.description || "Payment",
-        dueDate: String(m.due_date).slice(0, 10),
-        amount: Math.abs(Number(r.grossAmount) || 0),
-        type: r.type,
-        categoryId: r.categoryId,
-        categoryName: r.categoryName,
-        subcategoryId: r.subcategoryId,
-        subcategoryName: r.subcategoryName,
-        entityId: r.entityId,
-        entityName: r.entityName,
-        propertyIds: r.propertyIds ?? [],
-        propertyNames: r.propertyNames ?? [],
-      };
-    })
+    .filter(isOpenReminder)
+    .map(reminderFromRow)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 }
 
@@ -210,38 +191,28 @@ export async function loadPaymentCandidates(
     }));
 }
 
-async function post(url: string, token: string, body?: unknown): Promise<"saved" | "local"> {
+async function post(url: string, token: string, body?: unknown): Promise<void> {
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.ok) return "saved";
-  // Route not built yet: remember it in this browser (see the note at the top).
-  if (res.status === 404 || res.status === 405) return "local";
+  if (res.ok) return;
   const data = await res.json().catch(() => ({}));
-  throw new Error(data?.message || data?.error || "Could not save. Try again.");
-}
-
-function rememberCleared(id: string) {
-  const ids = readCleared();
-  if (!ids.includes(id)) writeCleared([...ids, id]);
+  throw new Error(data?.message || data?.error || `Could not save (${res.status}). Try again.`);
 }
 
 export async function markReminderPaid(token: string, reminderId: string, paymentTransactionId: string) {
-  const r = await post(`/api/reminders/${encodeURIComponent(reminderId)}/mark-paid`, token, {
+  await post(`/api/reminders/${encodeURIComponent(reminderId)}/mark-paid`, token, {
     transactionId: paymentTransactionId,
   });
-  if (r === "local") rememberCleared(reminderId);
 }
 
 export async function dismissReminder(token: string, reminderId: string) {
-  const r = await post(`/api/reminders/${encodeURIComponent(reminderId)}/dismiss`, token);
-  if (r === "local") rememberCleared(reminderId);
+  await post(`/api/reminders/${encodeURIComponent(reminderId)}/dismiss`, token);
 }
 
 export async function reopenReminder(token: string, reminderId: string) {
-  writeCleared(readCleared().filter((x) => x !== reminderId));
   await post(`/api/reminders/${encodeURIComponent(reminderId)}/reopen`, token);
 }
 

@@ -12,6 +12,7 @@ import {
   useTransition,
 } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import StatementUploadProgress, { countPdfPages } from "@/app/components/StatementUploadProgress";
 import type {
   CoreProperty,
   CoreTransactionCategory,
@@ -29,7 +30,7 @@ import {
   TRANSACTION_TYPE_ENTRY_OPTIONS,
   CONTRA_BASE_TYPE,
   allowsContraFlag,
-  contraDirectionOfBankLine,
+  contraDirectionOfBankLine, balanceSheetDirectionOfBankLine,
   allowsAssetPurchase,
   allowsBusinessExtras,
   allowsPersonalPortion,
@@ -129,18 +130,41 @@ function getLocalDateString() {
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
+function normalizeDescription(v: string | null | undefined): string {
+  return (v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+// Possible duplicates of a bank line: an existing transaction with the SAME
+// date, amount and description. Amount alone (or amount + category) is not
+// enough — recurring rent, interest, rates and fees repeat the amount every
+// period, and matching on it hid every later instalment behind the first one.
+// A transaction already confirmed against some bank line is never offered
+// again, so one transaction cannot shadow many rows. Candidates are a warning
+// only: the row stays categorisable and the user decides.
 function computeCandidateMatches(
   combined: CombinedRow[],
   entityTxs: CoreTransactionListItem[],
+  matches: Map<MatchKey, ReconciliationMatch>,
 ): Map<MatchKey, CoreTransactionListItem[]> {
+  const taken = new Set<string>();
+  for (const m of matches.values()) {
+    if (m.status === "confirmed" && m.transactionId) taken.add(m.transactionId);
+  }
   const map = new Map<MatchKey, CoreTransactionListItem[]>();
   for (const { reconId, bankTxIndex, row } of combined) {
     const amount = row.debit ?? row.credit;
     if (amount == null) continue;
-    const type = row.debit != null ? "expense" : "revenue";
+    const date = (row.date ?? "").slice(0, 10);
+    const descs = new Set(
+      [normalizeDescription(row.payee), normalizeDescription(row.description)].filter(Boolean),
+    );
+    if (!date || descs.size === 0) continue;
     const hits = entityTxs.filter(
       (t) =>
-        t.type === type && Math.abs(Math.abs(t.grossAmount) - amount) <= 0.02,
+        !taken.has(t.id) &&
+        (t.invoiceDate ?? "").slice(0, 10) === date &&
+        Math.abs(Math.abs(t.grossAmount) - amount) <= 0.005 &&
+        descs.has(normalizeDescription(t.description)),
     );
     if (hits.length) map.set(mkey(reconId, bankTxIndex), hits);
   }
@@ -242,8 +266,9 @@ function normalizeStreamedDetail(raw: Record<string, unknown>): ReconciliationDe
         from: String((accountRaw.statement_period as Record<string, unknown>)?.from ?? ""),
         to: String((accountRaw.statement_period as Record<string, unknown>)?.to ?? ""),
       },
-      openingBalance: Number(accountRaw.opening_balance ?? accountRaw.openingBalance ?? 0),
-      closingBalance: Number(accountRaw.closing_balance ?? accountRaw.closingBalance ?? 0),
+      // Printed on the statement or absent; never derived (see backend).
+      openingBalance: optionalNumber(accountRaw.opening_balance ?? accountRaw.openingBalance),
+      closingBalance: optionalNumber(accountRaw.closing_balance ?? accountRaw.closingBalance),
     } : null,
     transactions: txRaw.map((t) => ({
       date: String(t.date ?? ""),
@@ -367,6 +392,12 @@ function ReconCompleteToast({
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
+function optionalNumber(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 export default function AccountantReconciliationSessionPage() {
   const params = useParams<{ clientId: string; entityId: string; sessionId: string }>();
   const searchParams = useSearchParams();
@@ -390,6 +421,10 @@ export default function AccountantReconciliationSessionPage() {
   // Upload flow
   const [uploadStage, setUploadStage] = useState<UploadStage>({ type: "idle" });
   const fileRef = useRef<HTMLInputElement>(null);
+  // Loader-only state (file name, page estimate, timer start)
+  const [loaderFileName, setLoaderFileName] = useState("");
+  const [loaderPages, setLoaderPages] = useState(0);
+  const [loaderStartedAt, setLoaderStartedAt] = useState<number | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -543,6 +578,17 @@ export default function AccountantReconciliationSessionPage() {
   const balanceSheetAccounts = useBalanceSheetAccounts(
     categorizeType === "balance_sheet" || bulkType === "balance_sheet",
   );
+  // The direction a balance-sheet line moves its account comes from the bank
+  // line: without it the ledger read every line as an increase, so a loan
+  // repayment grew the loan.
+  const balanceSheetDirectionMeta = (
+    line: { debit?: number | null },
+    accountId: string | number | null | undefined,
+  ): Record<string, unknown> => {
+    const account = balanceSheetAccounts.find((a) => String(a.id) === String(accountId ?? ""));
+    const dir = balanceSheetDirectionOfBankLine(line, account?.normalBalance);
+    return dir ? { balance_sheet_direction: dir } : {};
+  };
   const categorizeAccountOptions = categorizeType === "balance_sheet"
     ? balanceSheetAccountOptions(
         balanceSheetAccounts,
@@ -1420,6 +1466,10 @@ export default function AccountantReconciliationSessionPage() {
         return;
       }
       const token = getToken();
+      setLoaderFileName(file.name);
+      setLoaderPages(0);
+      setLoaderStartedAt(null);
+      void countPdfPages(file).then(setLoaderPages);
       try {
         setUploadStage({ type: "uploading", progress: 10 });
         const presignRes = await fetch(
@@ -1453,6 +1503,7 @@ export default function AccountantReconciliationSessionPage() {
           localStorage.setItem("cleartax_recon_pending", JSON.stringify(stored));
         } catch { /* ignore */ }
 
+        setLoaderStartedAt(Date.now());
         setUploadStage({ type: "streaming", stage: "downloading", pagesDone: 0, pagesTotal: 0, txSoFar: 0 });
         connectSSE(jobId, reconciliationId ?? "");
       } catch (err) {
@@ -1642,6 +1693,9 @@ export default function AccountantReconciliationSessionPage() {
         alert_name: withBusinessExtras && categorizeIsRegularPayment ? (categorizeAlertName.trim() || null) : null,
         regular_frequency: withBusinessExtras && categorizeIsRegularPayment ? categorizeRegular.frequency : null,
         ...(categorizeType === "contra" ? { contra_direction: contraDirectionOfBankLine(bankTx) } : {}),
+        ...(categorizeType === "balance_sheet"
+          ? balanceSheetDirectionMeta(bankTx, categorizeAccountId)
+          : {}),
       };
 
 
@@ -1859,6 +1913,7 @@ export default function AccountantReconciliationSessionPage() {
               metadata: {
                 source: "reconciliation_categorized",
                 ...(bulkType === "contra" ? { contra_direction: contraDirectionOfBankLine(row) } : {}),
+                ...(bulkType === "balance_sheet" ? balanceSheetDirectionMeta(row, bulkAccountId) : {}),
                 ...(bulkRegularOn
                   ? {
                       is_regular_payment: true,
@@ -2068,34 +2123,12 @@ export default function AccountantReconciliationSessionPage() {
     setReconPage(1);
   }
 
-  function uploadStageLabel(): string {
-    if (uploadStage.type === "uploading") return `Uploading… ${uploadStage.progress}%`;
-    if (uploadStage.type === "starting") return "Starting extraction…";
-    if (uploadStage.type === "streaming") {
-      const m: Record<string, string> = {
-        downloading: "Downloading statement…",
-        splitting: "Splitting pages…",
-        parsing: "Parsing CSV…",
-        extracting: `Extracting transactions… (${uploadStage.pagesDone}/${uploadStage.pagesTotal} pages, ${uploadStage.txSoFar} found)`,
-      };
-      return m[uploadStage.stage] ?? uploadStage.stage;
-    }
-    return "";
-  }
-
   const isProcessing =
     uploadStage.type === "uploading" ||
     uploadStage.type === "starting" ||
     uploadStage.type === "streaming";
 
-  const processingPct =
-    uploadStage.type === "uploading"
-      ? uploadStage.progress
-      : uploadStage.type === "streaming" && uploadStage.pagesTotal > 0
-        ? Math.round((uploadStage.pagesDone / uploadStage.pagesTotal) * 100)
-        : uploadStage.type === "starting" ? 95 : 0;
-
-  const candidateMatches = computeCandidateMatches(combinedRows, deferredEntityTxs);
+  const candidateMatches = computeCandidateMatches(combinedRows, deferredEntityTxs, optimisticMatches);
   const reconciledCount = Array.from(optimisticMatches.values()).filter((m) => m.status === "confirmed").length;
   const excludedCount = Array.from(optimisticMatches.values()).filter((m) => m.status === "excluded").length;
 
@@ -2176,8 +2209,6 @@ export default function AccountantReconciliationSessionPage() {
     }
     const isExcluded = matchEntry?.status === "excluded";
     if (isExcluded) return "Excluded";
-    const candidates = candidateMatches.get(key) ?? [];
-    if (candidates.length > 0) return candidates[0].categoryName;
     return "";
   }, [optimisticMatches, entityTxs, candidateMatches]);
 
@@ -2315,7 +2346,6 @@ export default function AccountantReconciliationSessionPage() {
   const selectableRowsOnPage = useMemo(() => {
     return pagedReconRows.filter((row) => {
       const key = mkey(row.reconId, row.bankTxIndex);
-      const candidates = candidateMatches.get(key) ?? [];
       const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
       const isExcluded = optimisticMatches.get(key)?.status === "excluded";
       if (activeTab === "excluded") {
@@ -2326,7 +2356,7 @@ export default function AccountantReconciliationSessionPage() {
       if (activeTab === "reviewed") {
         return isConfirmed && !isSessionCompleted;
       }
-      const isEligible = !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+      const isEligible = !isConfirmed && !isExcluded && !isSessionCompleted;
       if (!isEligible) return false;
       if (selectedType) {
         const rowType = row.row.credit != null ? "revenue" : "expense";
@@ -2553,12 +2583,19 @@ export default function AccountantReconciliationSessionPage() {
         </div>
 
         {isProcessing && (
-          <div style={{ padding: "12px 16px", borderBottom: "1px solid #e5e7eb" }}>
-            <p style={{ fontSize: 13, color: "#4b5563", margin: "0 0 8px" }}>{uploadStageLabel()}</p>
-            <div style={{ background: "#e5e7eb", borderRadius: 9999, height: 8 }}>
-              <div style={{ background: "#3b82f6", borderRadius: 9999, height: 8, width: `${processingPct}%`, transition: "width 0.3s" }} />
-            </div>
-          </div>
+          <StatementUploadProgress
+            phase={
+              uploadStage.type === "streaming"
+                ? (uploadStage.pagesTotal > 0 && uploadStage.pagesDone >= uploadStage.pagesTotal ? "checking" : "reading")
+                : "uploading"
+            }
+            fileName={loaderFileName}
+            uploadPct={uploadStage.type === "uploading" ? uploadStage.progress : 100}
+            pages={(uploadStage.type === "streaming" && uploadStage.pagesTotal) || loaderPages}
+            pagesDone={uploadStage.type === "streaming" ? uploadStage.pagesDone ?? 0 : 0}
+            txSoFar={uploadStage.type === "streaming" ? uploadStage.txSoFar ?? 0 : 0}
+            readingStartedAt={loaderStartedAt}
+          />
         )}
         {uploadStage.type === "error" && (
           <div style={{ padding: "10px 16px", color: "#dc2626", fontSize: 13, borderBottom: "1px solid #e5e7eb" }}>
@@ -2582,7 +2619,7 @@ export default function AccountantReconciliationSessionPage() {
           </div>
         )}
 
-        {statements.length === 0 ? (
+        {statements.length === 0 && isProcessing ? null : statements.length === 0 ? (
           <div
             className={`accountant-document-empty-state${isDragging ? " is-dragging" : ""}`}
             onDragOver={(e) => {
@@ -2708,7 +2745,7 @@ export default function AccountantReconciliationSessionPage() {
           <div><span>Total Debits</span></div>
           <strong>{fmtAud(aggregatedSummary.totalDebits)}</strong>
           <small>{selectedRecons.length === 1 && selectedRecons[0].account
-            ? `Opening: ${fmtAud(selectedRecons[0].account.openingBalance)}`
+            ? `Opening: ${selectedRecons[0].account.openingBalance == null ? "not on statement" : fmtAud(selectedRecons[0].account.openingBalance)}`
             : `${selectedRecons.length} statement${selectedRecons.length === 1 ? "" : "s"} selected`}</small>
         </article>
         <article>
@@ -2720,7 +2757,7 @@ export default function AccountantReconciliationSessionPage() {
           <span>Total Credits</span>
           <strong className="is-good-text">{fmtAud(aggregatedSummary.totalCredits)}</strong>
           <small>{selectedRecons.length === 1 && selectedRecons[0].account
-            ? `Closing: ${fmtAud(selectedRecons[0].account.closingBalance)}`
+            ? `Closing: ${selectedRecons[0].account.closingBalance == null ? "not on statement" : fmtAud(selectedRecons[0].account.closingBalance)}`
             : ""}</small>
         </article>
         <article className="recon-kpi-reconciled">
@@ -2993,10 +3030,9 @@ export default function AccountantReconciliationSessionPage() {
                           if (!typeToSelect) {
                             const firstEligible = pagedReconRows.find((row) => {
                               const key = mkey(row.reconId, row.bankTxIndex);
-                              const candidates = candidateMatches.get(key) ?? [];
                               const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
                               const isExcluded = optimisticMatches.get(key)?.status === "excluded";
-                              return !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+                              return !isConfirmed && !isExcluded && !isSessionCompleted;
                             });
                             if (firstEligible) {
                               typeToSelect = firstEligible.row.credit != null ? "revenue" : "expense";
@@ -3004,10 +3040,9 @@ export default function AccountantReconciliationSessionPage() {
                           }
                           pagedReconRows.forEach((row) => {
                             const key = mkey(row.reconId, row.bankTxIndex);
-                            const candidates = candidateMatches.get(key) ?? [];
                             const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
                             const isExcluded = optimisticMatches.get(key)?.status === "excluded";
-                            const isEligible = !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+                            const isEligible = !isConfirmed && !isExcluded && !isSessionCompleted;
                             if (isEligible) {
                               const rowType = row.row.credit != null ? "revenue" : "expense";
                               if (rowType === typeToSelect) {
@@ -3406,7 +3441,7 @@ export default function AccountantReconciliationSessionPage() {
                 ? (isExcluded && !isSessionCompleted)
                 : activeTab === "reviewed"
                   ? (isConfirmed && !isSessionCompleted)
-                  : (!isConfirmed && !isExcluded && !hasCandidates && !isSessionCompleted);
+                  : (!isConfirmed && !isExcluded && !isSessionCompleted);
               const rowType = row.credit != null ? "revenue" : "expense";
               // The sign lock belongs to bulk categorize. Undo (Reviewed and
               // Excluded) is sign-agnostic, so nothing is dimmed on those tabs.
@@ -3472,11 +3507,6 @@ export default function AccountantReconciliationSessionPage() {
               ) : isExcluded ? (
                 <>
                   <strong>Excluded</strong>
-                </>
-              ) : hasCandidates ? (
-                <>
-                  <strong>{candidates[0].categoryName}</strong>
-                  {candidates[0].subcategoryName && <small>{candidates[0].subcategoryName}</small>}
                 </>
               ) : (
                 <button
@@ -3586,7 +3616,13 @@ export default function AccountantReconciliationSessionPage() {
                       <strong>{row.payee ?? row.description}</strong>
                       <small>{displayDateAU(row.date)}</small>
                       {!isConfirmed && !isExcluded && hasCandidates && !entityTxsLoading && (
-                        <span className="recon-match-badge">✓ {candidates.length} Match{candidates.length > 1 ? "es" : ""} Found</span>
+                        <span
+                          className="recon-match-badge"
+                          style={{ background: "#fef3c7", color: "#92400e" }}
+                          title="An existing transaction has the same date, amount and description. Review it, or categorize this line if it is a separate transaction."
+                        >
+                          ⚠ Possible duplicate{candidates.length > 1 ? ` (${candidates.length})` : ""}
+                        </span>
                       )}
                       {entityTxsLoading && !isConfirmed && !isExcluded && (
                         <span className="recon-shimmer" style={{ marginTop: 6, display: "block" }} />

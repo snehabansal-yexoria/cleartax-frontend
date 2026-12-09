@@ -2299,6 +2299,8 @@ export type CoreTransactionListQuery = {
   grain?: "top" | "leaf";
   /** Filters on the depreciation flag; drives the Asset Transactions panel. */
   assetPurchase?: boolean;
+  /** Only payment reminders (metadata.is_regular_payment); drives Mark as Paid. */
+  regularPayment?: boolean;
   /**
    * Balance Sheet rows are left out of every list unless this is set (or the
    * caller filters `type: "balance_sheet"` explicitly). They were asked for in
@@ -2347,6 +2349,7 @@ export function transactionListQueryString(
   // meaningful filter here (rows that are NOT asset purchases), not an absence.
   if (q.assetPurchase !== undefined) sp.set("asset_purchase", String(q.assetPurchase));
   if (q.includeBalanceSheet) sp.set("include_balance_sheet", "true");
+  if (q.regularPayment) sp.set("regular_payment", "true");
   put("source", q.source);
   put("sort", q.sort);
   put("dir", q.dir);
@@ -3601,6 +3604,31 @@ export type CoreBulkReviewResponse = {
 
 // Apply one review action to up to 200 transactions. Rows fail independently;
 // inspect `results` for per-id errors.
+export type CoreReminderAction = "mark-paid" | "dismiss" | "reopen";
+
+/** POST /reminders/{id}/{action}. `id` is the reminder's transaction id. */
+export async function setCoreReminderState(
+  token: string,
+  reminderId: string,
+  action: CoreReminderAction,
+  paymentTransactionId?: string,
+): Promise<{ id: string; status: string; paidTransactionId: string | null }> {
+  const payload = await coreApiRequest(
+    `/reminders/${encodeURIComponent(reminderId)}/${action}`,
+    {
+      method: "POST",
+      token,
+      body: action === "mark-paid" ? { transaction_id: paymentTransactionId } : {},
+    },
+  );
+  const record = getJsonObject(payload);
+  return {
+    id: toStringValue(record.id),
+    status: toStringValue(record.status),
+    paidTransactionId: toNullableString(record.paid_transaction_id),
+  };
+}
+
 export async function bulkReviewCoreTransactions(
   token: string,
   ids: string[],
@@ -3652,8 +3680,9 @@ export type ReconciliationAccount = {
   accountType: string;
   holder: string;
   statementPeriod: { from: string; to: string };
-  openingBalance: number;
-  closingBalance: number;
+  // Exactly as printed on the statement; null when it prints none.
+  openingBalance: number | null;
+  closingBalance: number | null;
 };
 
 /** One CSV data row the backend could not parse and left out of the results. */
@@ -3725,9 +3754,17 @@ function normalizeReconciliationAccount(raw: RawRecord): ReconciliationAccount {
       from: String(period.from ?? ""),
       to: String(period.to ?? ""),
     },
-    openingBalance: Number(raw.opening_balance ?? raw.openingBalance ?? 0),
-    closingBalance: Number(raw.closing_balance ?? raw.closingBalance ?? 0),
+    openingBalance: printedBalance(raw.opening_balance ?? raw.openingBalance),
+    closingBalance: printedBalance(raw.closing_balance ?? raw.closingBalance),
   };
+}
+
+// A statement balance is either printed (a number) or absent (null) — the
+// backend never derives one, so a missing value must not read as $0.00.
+function printedBalance(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
 }
 
 function normalizeReconciliationListItem(raw: RawRecord): ReconciliationListItem {
