@@ -77,7 +77,7 @@ export default function ExportMenu<T>({ filename, columns, visibleRows, allRows,
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="inline-flex items-center gap-2 px-4 py-2 border border-slate-200 bg-white rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer"
+        className="inline-flex items-center gap-2 h-10 px-4 border border-slate-200 bg-white rounded-[10px] text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer"
       >
         <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />

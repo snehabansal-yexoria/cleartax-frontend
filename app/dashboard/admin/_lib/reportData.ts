@@ -207,7 +207,7 @@ export function reportData() {
   return cache;
 }
 
-/** Documents and bank statements each accountant has reconciled (sample). */
+/** Bank statements each accountant has reconciled (sample), highest first. */
 export function reconciledByAccountant(days: number) {
   const scale = Math.max(days / 365, 0.05);
   const base: Record<string, [number, number]> = {
@@ -221,7 +221,7 @@ export function reconciledByAccountant(days: number) {
     name,
     documents: Math.round(base[name][0] * scale),
     statements: Math.round(base[name][1] * scale),
-  })).sort((a, b) => b.documents + b.statements - (a.documents + a.statements));
+  })).sort((a, b) => b.statements - a.statements);
 }
 
 export function money(value: number) {

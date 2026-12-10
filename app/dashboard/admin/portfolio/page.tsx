@@ -54,7 +54,9 @@ export default function PortfolioReportPage() {
   const months = (() => {
     const list: { key: string; label: string }[] = [];
     const cursor = new Date(range.range.from.getFullYear(), range.range.from.getMonth(), 1);
-    const end = new Date(range.range.to.getFullYear(), range.range.to.getMonth(), 1);
+    // A financial year always shows all twelve months, July to June.
+    const end =
+      range.id === "fy" ? new Date(range.range.from.getFullYear() + 1, 5, 1) : new Date(range.range.to.getFullYear(), range.range.to.getMonth(), 1);
     while (cursor <= end && list.length < 24) {
       list.push({
         key: `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`,
@@ -166,6 +168,7 @@ export default function PortfolioReportPage() {
           <BarList
             labelWidth="9em"
             color={EXPENSE}
+            limit={6}
             emptyText="No expenses in this period."
             rows={expenseCategories.map(([name, amount]) => ({ key: name, label: name, value: amount, display: <strong>{money(amount)}</strong> }))}
           />
@@ -173,8 +176,7 @@ export default function PortfolioReportPage() {
       </div>
 
       <Card flush title="Clients by portfolio value" meta={`${formatNumber(visible.length)} of ${formatNumber(rows.length)} clients`}>
-        <div style={{ padding: "0 1.15em" }}>
-          <FilterBar>
+        <FilterBar flat>
             <SearchField id="pf-q" value={query} onChange={setQuery} placeholder="Client name" />
             <SelectField
               id="pf-acc"
@@ -191,7 +193,6 @@ export default function PortfolioReportPage() {
               options={[{ value: "all", label: "All entity types" }, ...ENTITY_TYPES.map((value) => ({ value, label: value }))]}
             />
           </FilterBar>
-        </div>
         <DataTable<ClientRow>
           caption="Clients by portfolio value"
           rows={visible}

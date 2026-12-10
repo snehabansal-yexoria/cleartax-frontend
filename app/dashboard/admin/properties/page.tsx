@@ -27,7 +27,7 @@ type ClientPortfolio = {
   properties: number;
   value: number;
   loan: number;
-  rented: number;
+  statuses: [string, number][];
   largest: ReportProperty;
 };
 
@@ -62,7 +62,7 @@ export default function PropertiesReportPage() {
         properties: own.length,
         value: own.reduce((sum, p) => sum + p.value, 0),
         loan: own.reduce((sum, p) => sum + p.loan, 0),
-        rented: own.filter((p) => p.status === "Rented").length,
+        statuses: PROPERTY_STATUSES.map((status) => [status, own.filter((p) => p.status === status).length] as [string, number]).filter(([, n]) => n > 0),
         largest: [...own].sort((a, b) => b.value - a.value)[0],
       };
     })
@@ -89,7 +89,7 @@ export default function PropertiesReportPage() {
   const filtersOn = query || client !== "all" || accountant !== "all" || type !== "all" || status !== "all";
   const chartRows =
     chartBy === "client"
-      ? byClient.slice(0, 12).map((row) => ({
+      ? byClient.map((row) => ({
           key: row.id,
           label: row.name,
           value: row.value,
@@ -101,7 +101,6 @@ export default function PropertiesReportPage() {
         }))
       : [...properties]
           .sort((a, b) => b.value - a.value)
-          .slice(0, 12)
           .map((p) => ({
             key: p.id,
             label: `${p.address}, ${p.suburb}`,
@@ -169,7 +168,7 @@ export default function PropertiesReportPage() {
             />
           }
         >
-          <BarList labelWidth="12em" rows={chartRows} />
+          <BarList labelWidth="12em" limit={8} rows={chartRows} />
         </Card>
 
         <Card title="By property type">
@@ -230,11 +229,18 @@ export default function PropertiesReportPage() {
               sortValue: (row) => row.properties,
             },
             {
-              id: "rented",
-              header: "Rented",
-              align: "right",
-              cell: (row) => <span className="cpc-num">{row.rented}</span>,
-              sortValue: (row) => row.rented,
+              id: "status",
+              header: "Status",
+              wrap: true,
+              cell: (row) => (
+                <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "0.3em" }}>
+                  {row.statuses.map(([status, n]) => (
+                    <Badge key={status} tone={STATUS_TONE[status] ?? "gray"}>
+                      {n} {status.toLowerCase()}
+                    </Badge>
+                  ))}
+                </span>
+              ),
             },
             {
               id: "largest",
@@ -260,8 +266,7 @@ export default function PropertiesReportPage() {
       </Card>
 
       <Card flush id="all-properties" title="All properties" meta={`${formatNumber(visible.length)} of ${formatNumber(properties.length)} shown`}>
-        <div style={{ padding: "0 1.15em" }}>
-          <FilterBar
+        <FilterBar flat
             end={
               filtersOn ? (
                 <button
@@ -310,7 +315,6 @@ export default function PropertiesReportPage() {
               options={[{ value: "all", label: "All statuses" }, ...PROPERTY_STATUSES.map((value) => ({ value, label: value }))]}
             />
           </FilterBar>
-        </div>
         <DataTable<ReportProperty>
           caption="All properties"
           rows={visible}

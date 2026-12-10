@@ -2,9 +2,11 @@
 
 import { use, useEffect, useState, useMemo } from "react";
 
-import Link from "next/link";
 import { getSession } from "@/src/lib/session";
-import { PortalDashboardSkeleton } from "../../../../components/PortalSkeletons";
+import ConsoleScope from "../../_components/ConsoleScope";
+import { DataTable } from "../../../_console/components/DataTable";
+import { BackLink, Badge, Card, EmptyState, FilterBar, Kpi, KpiGrid, Legend, PageHeader, Person, SearchField, SelectField, Tabs } from "../../../_console/components/ui";
+import { formatNumber } from "../../../_console/lib/format";
 import { displayDateAU } from "@/src/lib/dates";
 
 interface SessionWithIdToken {
@@ -274,7 +276,6 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
 
   const [accountant, setAccountant] = useState<any | null>(null);
   const [activeTab, setActiveTab] = useState("overview");
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [toast, setToast] = useState<{ message: string; type: "success" | "info" | "error" } | null>(null);
 
@@ -388,509 +389,221 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
     fetchAccountantData();
   }, [id]);
 
-  // Render Stacked column chart using standard SVG
-  const renderStackedChart = () => {
-    if (!accountant || !accountant.chartData) return null;
-
-    const chartHeight = 160;
-    const chartWidth = 1140;
-    const xStart = 45;
-    const yStart = 20;
-    const spacing = chartWidth / 12;
-    const barWidth = 40;
-
-    const reconciled = accountant.chartData.income;
-    const unclassified = accountant.chartData.expenses;
-    const months = accountant.chartData.months;
-
-    const maxVal = 120;
-
-    return (
-      <div className="relative w-full">
-        <svg viewBox="0 0 1200 220" className="w-full h-auto overflow-visible">
-          {/* Horizontal grid lines */}
-          {[0, 20, 40, 60, 80, 100, 120].map((gridVal) => {
-            const y = yStart + chartHeight - (gridVal / maxVal) * chartHeight;
-            return (
-              <g key={gridVal}>
-                <line x1={xStart} y1={y} x2={xStart + chartWidth} y2={y} stroke="#F3F4F6" strokeWidth="1" />
-                <text x={xStart - 12} y={y + 4} textAnchor="end" fill="#9CA3AF" className="text-[11px] font-medium font-sans select-none">
-                  {gridVal}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Stacked Bars */}
-          {months.map((month: string, idx: number) => {
-            const x = xStart + idx * spacing + (spacing - barWidth) / 2;
-            const recH = (reconciled[idx] / maxVal) * chartHeight;
-            const uncH = (unclassified[idx] / maxVal) * chartHeight;
-
-            const recY = yStart + chartHeight - recH;
-            const uncY = recY - uncH;
-
-            // Rounded corners logic
-            const currentR = Math.min(4, uncH);
-            const uncPathD = currentR > 0
-              ? `M ${x},${uncY + currentR} a ${currentR},${currentR} 0 0 1 ${currentR},-${currentR} h ${barWidth - 2 * currentR} a ${currentR},${currentR} 0 0 1 ${currentR},${currentR} v ${uncH - currentR} h -${barWidth} Z`
-              : `M ${x},${uncY} h ${barWidth} v ${uncH} h -${barWidth} Z`;
-
-            const currentRecR = uncH === 0 ? Math.min(4, recH) : 0;
-            const recPathD = currentRecR > 0
-              ? `M ${x},${recY + currentRecR} a ${currentRecR},${currentRecR} 0 0 1 ${currentRecR},-${currentRecR} h ${barWidth - 2 * currentRecR} a ${currentRecR},${currentRecR} 0 0 1 ${currentRecR},${currentRecR} v ${recH - currentRecR} h -${barWidth} Z`
-              : `M ${x},${recY} h ${barWidth} v ${recH} h -${barWidth} Z`;
-
-            const isHovered = hoveredIdx === idx;
-
-            return (
-              <g
-                key={month}
-                className="group/bar cursor-pointer"
-                onMouseEnter={() => setHoveredIdx(idx)}
-                onMouseLeave={() => setHoveredIdx(null)}
-              >
-                {/* Tooltip trigger helper block */}
-                <rect x={x - 4} y={yStart} width={barWidth + 8} height={chartHeight} fill="transparent" />
-
-                {/* Reconciled (Blue) */}
-                {recH > 0 && (
-                  <path
-                    d={recPathD}
-                    fill={isHovered ? "#027A48" : "#039855"}
-                    className="transition-all duration-150"
-                  />
-                )}
-
-                {/* Unclassified (Crimson/Rust Orange Red) */}
-                {uncH > 0 && (
-                  <path
-                    d={uncPathD}
-                    fill={isHovered ? "#B42318" : "#D92D20"}
-                    className="transition-all duration-150"
-                  />
-                )}
-
-                {/* Month label */}
-                <text
-                  x={x + barWidth / 2}
-                  y={yStart + chartHeight + 20}
-                  textAnchor="middle"
-                  fill="#9CA3AF"
-                  className="text-[11px] font-medium font-sans select-none"
-                >
-                  {month}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-
-        {/* HTML Tooltip Overlay */}
-        {hoveredIdx !== null && (
-          <div
-            className="absolute bg-slate-900/95 text-white rounded-xl p-3 shadow-xl text-xs pointer-events-none transition-all duration-100 z-10 flex flex-col gap-1.5 min-w-[130px] border border-slate-800 backdrop-blur-sm"
-            style={{
-              left: `${((xStart + hoveredIdx * spacing + (spacing - barWidth) / 2 + barWidth / 2) / 1200) * 100}%`,
-              top: `${((yStart + chartHeight - ((reconciled[hoveredIdx] + unclassified[hoveredIdx]) / maxVal) * chartHeight) / 220) * 100}%`,
-              transform: 'translate(-50%, -115%)',
-            }}
-          >
-            <div className="font-bold text-slate-300 border-b border-slate-800 pb-1 mb-0.5 text-center font-sans">
-              {months[hoveredIdx]}
-            </div>
-            <div className="flex justify-between gap-4 font-sans">
-              <span className="text-slate-400">Income</span>
-              <span className="font-bold text-emerald-400">{reconciled[hoveredIdx]}</span>
-            </div>
-            <div className="flex justify-between gap-4 font-sans">
-              <span className="text-slate-400">Expenses</span>
-              <span className="font-bold text-red-400">{unclassified[hoveredIdx]}</span>
-            </div>
-            <div className="flex justify-between gap-4 border-t border-slate-800 pt-1 mt-0.5 font-bold font-sans">
-              <span className="text-slate-200 font-semibold">Total transactions</span>
-              <span>{reconciled[hoveredIdx] + unclassified[hoveredIdx]}</span>
-            </div>
-            {/* Tooltip tail pointer */}
-            <div className="absolute left-1/2 bottom-0 w-2.5 h-2.5 bg-slate-900 border-r border-b border-slate-800 transform -translate-x-1/2 translate-y-1/2 rotate-45" />
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  if (isLoading) {
-    return <PortalDashboardSkeleton />;
-  }
-
-  if (!accountant) {
-    return (
-      <div className="p-8 text-center bg-white rounded-2xl border border-slate-200">
-        <h2 className="text-xl font-bold text-slate-800">Accountant not found</h2>
-        <Link href="/dashboard/admin/accountants" className="text-blue-600 font-semibold hover:underline mt-4 inline-block">
-          Back to Accountants
-        </Link>
-      </div>
-    );
-  }
-
   const tabs = [
     { id: "overview", label: "Overview" },
-    { id: "clients", label: "Clients" },
+    { id: "clients", label: "Clients", count: getClientsForAccountant(accountant).length },
     { id: "transactions", label: "Transactions" },
-    { id: "activity log", label: "Activity log" },
+    { id: "activity", label: "Activity log" },
   ];
 
+  if (!isLoading && !accountant) {
+    return (
+      <ConsoleScope>
+        <BackLink href="/dashboard/admin/accountants">Back to accountants</BackLink>
+        <EmptyState title="Accountant not found">This accountant may have been removed.</EmptyState>
+      </ConsoleScope>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-6 pb-12 w-full animate-fade-in font-sans">
-      {/* Toast Alert */}
-      {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white rounded-xl shadow-lg border border-slate-800 px-4 py-3 flex items-center gap-3 animate-slide-in">
-          <div className={`w-2 h-2 rounded-full ${toast.type === "success" ? "bg-emerald-400" : "bg-blue-400"}`} />
-          <span className="text-xs font-semibold">{toast.message}</span>
-        </div>
-      )}
-
-      {/* Breadcrumbs */}
-      <nav className="flex items-center gap-2 text-[13px] font-medium text-slate-500">
-        <Link href="/dashboard/admin/accountants" className="hover:text-slate-700 transition">
-          Accountants
-        </Link>
-        <span className="text-slate-300">/</span>
-        <span className="text-slate-800 font-semibold">{accountant.name}</span>
-      </nav>
-
-      {/* Profile Header Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className={`w-16 h-16 rounded-xl flex items-center justify-center font-bold text-xl ${accountant.avatarBg} shrink-0 shadow-sm`}>
-              {accountant.avatar}
-            </div>
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-2xl text-slate-900 tracking-tight">{accountant.name}</h1>
-              </div>
-              <p className="text-sm text-slate-500 mt-1">
-                {accountant.role}
-              </p>
-              <div className="flex items-center gap-6 text-sm text-slate-400 mt-2 ">
-                <span>{accountant.email}</span>
-                <span>Joined {accountant.joined}</span>
-                <span>Last active: {accountant.lastActive}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => triggerToast(`Modifying profile rules for ${accountant.name}...`, "info")}
-              className="inline-flex items-center gap-1.5 px-4 py-2 border border-slate-200 bg-white rounded-lg text-xs text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer"
-              type="button"
-            >
-              <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.83 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125" />
-              </svg>
+    <ConsoleScope>
+      <PageHeader
+        crumbs={[{ label: "Accountants", href: "/dashboard/admin/accountants" }, { label: accountant?.name ?? "…" }]}
+        title={accountant?.name ?? "Accountant"}
+        subtitle={
+          accountant
+            ? `${accountant.role} · ${accountant.email} · Joined ${accountant.joined}${accountant.status === "Pending setup" ? "" : ` · Last active ${accountant.lastActive.toLowerCase()}`}`
+            : undefined
+        }
+        actions={
+          <>
+            <button type="button" className="cpc-btn" onClick={() => triggerToast(`Editing ${accountant?.name ?? "accountant"}…`, "info")}>
               Edit
             </button>
-            <button
-              onClick={() => triggerToast(`Deactivating accountant: ${accountant.name}...`, "error")}
-              className="inline-flex items-center gap-1.5 px-4 py-2 border border-red-200 bg-red-50 text-red-600 rounded-lg text-xs hover:bg-red-100 hover:border-red-300 transition shadow-sm cursor-pointer"
-              type="button"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none">
-                <g clipPath="url(#clip0_1348_9540)">
-                  <path d="M9.33203 12.25V11.0833C9.33203 10.4645 9.0862 9.871 8.64861 9.43342C8.21103 8.99583 7.61754 8.75 6.9987 8.75H2.91536C2.29653 8.75 1.70303 8.99583 1.26545 9.43342C0.827864 9.871 0.582031 10.4645 0.582031 11.0833V12.25" stroke="#C03A2B" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M4.95833 6.41667C6.247 6.41667 7.29167 5.372 7.29167 4.08333C7.29167 2.79467 6.247 1.75 4.95833 1.75C3.66967 1.75 2.625 2.79467 2.625 4.08333C2.625 5.372 3.66967 6.41667 4.95833 6.41667Z" stroke="#C03A2B" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M10.5 4.66602L13.4167 7.58268" stroke="#C03A2B" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M13.4167 4.66602L10.5 7.58268" stroke="#C03A2B" strokeLinecap="round" strokeLinejoin="round" />
-                </g>
-                <defs>
-                  <clipPath id="clip0_1348_9540">
-                    <rect width="14" height="14" fill="white" />
-                  </clipPath>
-                </defs>
-              </svg>
+            <button type="button" className="cpc-btn cpc-btn-danger" onClick={() => triggerToast(`Deactivating ${accountant?.name ?? "accountant"}…`, "error")}>
               Deactivate
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
-      {/* 5 Stats Card Row (Combined container matching Figma) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] flex flex-col lg:flex-row lg:divide-x divide-slate-100 lg:divide-slate-200/80 divide-y lg:divide-y-0">
-        <div className="p-6 flex-1">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Clients</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block">{accountant.stats.clients}</span>
-          <p className="!text-[12px] text-slate-custom mt-1 ">Assigned</p>
-        </div>
+      <KpiGrid>
+        <Kpi label="Clients" loading={isLoading} value={accountant?.stats.clients ?? "—"} hint="assigned" />
+        <Kpi label="Portfolio value" loading={isLoading} value={accountant?.stats.portfolio ?? "—"} hint="under management" />
+        <Kpi
+          label="Transactions"
+          loading={isLoading}
+          value={typeof accountant?.stats.transactions === "number" ? formatNumber(accountant.stats.transactions) : "—"}
+          hint="this financial year"
+        />
+      </KpiGrid>
 
-        <div className="p-6 flex-1">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Portfolio Value</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block">{accountant.stats.portfolio}</span>
-          <p className="!text-[12px] text-slate-custom mt-1 ">Under management</p>
-        </div>
+      <Tabs label="Accountant sections" value={activeTab} onChange={setActiveTab} items={tabs} />
 
-        <div className="p-6 flex-1">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Transactions</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block">{accountant.stats.transactions}</span>
-          <p className="!text-[12px] text-slate-custom mt-1 ">This FY</p>
-        </div>
-
-      </div>
-
-      {/* Tabs */}
-      <div className="border-b border-slate-200">
-        <nav className="flex gap-6 -mb-px">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`py-3.5 px-1 border-b-2 text-sm font-semibold transition cursor-pointer select-none ${activeTab === tab.id
-                ? "border-blue-600 text-slate-900"
-                : "border-transparent text-slate-400 hover:text-slate-600 hover:border-slate-300"
-                }`}
-              type="button"
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
-      </div>
-
-      {/* Overview: income + expenses = total transactions, month by month */}
       {activeTab === "overview" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-6 relative">
-          <div className="flex justify-between items-start mb-4 gap-4 flex-wrap">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 font-sans">Monthly transactions</h3>
-              <p className="text-[13px] text-slate-500 mt-0.5">Income + expenses = total transactions</p>
-            </div>
-            <div className="flex items-center gap-4 text-[13px] text-slate-500 font-sans">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-[3px] bg-[#039855]" />
-                Income
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-[3px] bg-[#D92D20]" />
-                Expenses
-              </div>
-              <span className="text-slate-400">FY 2025–26</span>
-            </div>
-          </div>
-          {renderStackedChart()}
-        </div>
+        <Card
+          title="Monthly transactions"
+          meta="Income + expenses = total transactions · FY 2025–26"
+          actions={
+            <Legend
+              items={[
+                { label: "Income", color: INCOME },
+                { label: "Expenses", color: EXPENSE },
+              ]}
+            />
+          }
+        >
+          {accountant ? <StackedColumns months={accountant.chartData.months} income={accountant.chartData.income} expenses={accountant.chartData.expenses} /> : null}
+        </Card>
       )}
 
-      {/* Clients Tab */}
       {activeTab === "clients" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
-          <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100">
-            <div className="flex items-center gap-2.5">
-              <h3 className="text-base font-bold text-slate-950 font-sans tracking-tight">Assigned clients</h3>
-              <span className="bg-slate-100 text-slate-500 px-2.5 py-0.5 text-xs font-semibold rounded-full select-none">
-                {getClientsForAccountant(accountant).length}
-              </span>
-            </div>
-            <div>
-              <input
-                type="text"
-                placeholder="Search clients..."
-                value={clientSearchQuery}
-                onChange={(e) => setClientSearchQuery(e.target.value)}
-                className="w-full sm:w-64 px-3.5 py-1.5 border border-slate-200 rounded-lg text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 font-normal transition text-slate-900"
-              />
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            {clients.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 font-medium">
-                No clients found matching the search.
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse min-w-[900px]">
-                <thead>
-                  <tr className="border-b border-slate-100">
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Client</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Properties</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Entities</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Portfolio Value</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Transactions</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Net Profit</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider w-[100px]"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {clients.map((client, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/50 transition-colors group">
-                      <td className="py-3 px-6">
-                        <div className="flex items-center gap-3">
-                          <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-[13px] shrink-0 ${client.avatarBg}`}>
-                            {client.avatar}
-                          </div>
-                          <div>
-                            <span className="text-[13.5px] font-bold text-slate-900 block leading-tight">{client.name}</span>
-                            <span className="text-xs text-slate-400 font-normal">{client.email}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-6 text-sm font-medium text-slate-700">{client.properties}</td>
-                      <td className="py-3 px-6 text-sm font-medium text-slate-700">{client.entities}</td>
-                      <td className="py-3 px-6 text-sm font-medium text-slate-900">{client.portfolio}</td>
-                      <td className="py-3 px-6 text-sm font-medium text-slate-900">{client.transactions}</td>
-                      <td className="py-3 px-6 text-sm font-bold text-[#10B981]">{client.netProfit}</td>
-                      <td className="py-3 px-6 text-right">
-                        <button
-                          onClick={() => triggerToast(`Navigating to profile for ${client.name}...`, "info")}
-                          className="px-3.5 py-1.5 bg-[#F3F4F6] hover:bg-[#E5E7EB] rounded-lg text-xs font-bold text-slate-800 transition duration-150 cursor-pointer"
-                        >
-                          View
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
+        <Card flush title="Assigned clients" meta={`${clients.length} clients`}>
+          <FilterBar flat>
+            <SearchField id="ac-cq" value={clientSearchQuery} onChange={setClientSearchQuery} placeholder="Client name or email" />
+          </FilterBar>
+          <DataTable<ClientRow>
+            caption="Assigned clients"
+            rows={clients}
+            rowKey={(c) => c.email}
+            pageSize={10}
+            initialSort={{ id: "value", direction: "desc" }}
+            empty={<EmptyState title="No clients match this search" />}
+            columns={[
+              { id: "name", header: "Client", cell: (c) => <Person name={c.name} sub={c.email} />, sortValue: (c) => c.name },
+              { id: "props", header: "Properties", align: "right", cell: (c) => c.properties, sortValue: (c) => c.properties },
+              { id: "entities", header: "Entities", align: "right", cell: (c) => c.entities, sortValue: (c) => c.entities },
+              { id: "txns", header: "Transactions", align: "right", cell: (c) => formatNumber(c.transactions), sortValue: (c) => c.transactions },
+              { id: "value", header: "Portfolio value", align: "right", cell: (c) => <strong>{c.portfolio}</strong>, sortValue: (c) => parseMoney(c.portfolio) },
+              {
+                id: "net",
+                header: "Net profit",
+                align: "right",
+                cell: (c) => (
+                  <strong className="cpc-num" style={{ color: "#067647" }}>
+                    {c.netProfit}
+                  </strong>
+                ),
+                sortValue: (c) => parseMoney(c.netProfit),
+              },
+            ]}
+          />
+        </Card>
       )}
 
-      {/* Transactions Tab */}
       {activeTab === "transactions" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
-          <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100">
-            <div className="flex items-center gap-2.5">
-              <h3 className="text-base font-bold text-slate-950 font-sans tracking-tight">Recent transactions</h3>
-              <span className="bg-slate-100 text-slate-500 px-2.5 py-0.5 text-xs font-semibold rounded-full select-none">
-                {transactions.length}
-              </span>
-            </div>
-            <div className="relative">
-              <select
-                value={transactionSourceFilter}
-                onChange={(e) => setTransactionSourceFilter(e.target.value)}
-                aria-label="Source"
-                className="appearance-none bg-white border border-slate-200 rounded-lg text-sm pl-4 pr-10 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold text-slate-800 cursor-pointer transition"
-              >
-                <option value="All">All sources</option>
-                <option value="Bank">Bank</option>
-                <option value="Reconciliation">Reconciliation</option>
-                <option value="Manual">Manual</option>
-              </select>
-              <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
-                <svg className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            {transactions.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 font-medium">
-                No transactions from this source.
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse min-w-[900px]">
-                <thead>
-                  <tr className="border-b border-slate-100">
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Date</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Client</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Property</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Description</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Category</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Amount</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Source</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {transactions.map((tx, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="py-4 px-6 text-sm font-medium text-slate-500 whitespace-nowrap">{displayDateAU(tx.date)}</td>
-                      <td className="py-4 px-6 text-sm font-bold text-slate-900">{tx.client}</td>
-                      <td className="py-4 px-6 text-sm font-medium text-slate-500">{tx.property}</td>
-                      <td className="py-4 px-6 text-sm font-bold text-slate-800">{tx.description}</td>
-                      <td className="py-4 px-6">
-                        <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold bg-[#F3F4F6] text-slate-600 select-none">
-                          {tx.category}
-                        </span>
-                      </td>
-                      <td className={`py-4 px-6 text-sm font-bold ${tx.isPositive ? "text-[#10B981]" : "text-slate-950"}`}>
-                        {tx.amount}
-                      </td>
-                      <td className="py-4 px-6">
-                        <SourceBadge source={tx.source} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
+        <Card flush title="Recent transactions" meta={`${transactions.length} transactions`}>
+          <FilterBar flat>
+            <SelectField
+              id="ac-src"
+              label="Source"
+              value={transactionSourceFilter}
+              onChange={setTransactionSourceFilter}
+              options={[
+                { value: "All", label: "All sources" },
+                { value: "Bank", label: "Bank" },
+                { value: "Reconciliation", label: "Reconciliation" },
+                { value: "Manual", label: "Manual" },
+              ]}
+            />
+          </FilterBar>
+          <DataTable<TxRow>
+            caption="Recent transactions"
+            rows={transactions}
+            rowKey={(t) => `${t.date}-${t.description}`}
+            pageSize={10}
+            empty={<EmptyState title="No transactions from this source" />}
+            columns={[
+              { id: "date", header: "Date", cell: (t) => <span className="cpc-num">{displayDateAU(t.date)}</span> },
+              { id: "client", header: "Client", cell: (t) => <span className="cpc-strong">{t.client}</span>, sortValue: (t) => t.client },
+              { id: "property", header: "Property", cell: (t) => <span className="cpc-muted">{t.property}</span> },
+              { id: "desc", header: "Description", cell: (t) => t.description },
+              { id: "cat", header: "Category", cell: (t) => <Badge tone="gray">{t.category}</Badge>, sortValue: (t) => t.category },
+              {
+                id: "amount",
+                header: "Amount",
+                align: "right",
+                cell: (t) => (
+                  <strong className="cpc-num" style={{ color: t.isPositive ? "#067647" : "#b42318" }}>
+                    {t.amount}
+                  </strong>
+                ),
+              },
+              { id: "source", header: "Source", cell: (t) => <Badge tone={t.source === "Bank" ? "blue" : t.source === "Reconciliation" ? "purple" : "gray"}>{t.source}</Badge>, sortValue: (t) => t.source },
+            ]}
+          />
+        </Card>
       )}
 
-      {/* Activity Log Tab */}
-      {activeTab === "activity log" && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
-          <div className="overflow-x-auto">
-            {activities.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 font-medium">
-                No activity logged yet.
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse min-w-[900px]">
-                <thead>
-                  <tr className="border-b border-slate-100">
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Timestamp</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Action</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">On Client</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Record</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Detail</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {activities.map((act, idx) => {
-                    let actionBadgeStyle = "bg-slate-50 text-slate-700 border-slate-200/60";
-                    if (act.actionType === "added" || act.actionType === "added_tx") {
-                      actionBadgeStyle = "bg-[#ECFDF5] text-[#047857] border border-[#D1FAE5]";
-                    } else if (act.actionType === "edited") {
-                      actionBadgeStyle = "bg-[#EFF6FF] text-[#1D4ED8] border border-[#DBEAFE]";
-                    } else if (act.actionType === "deleted") {
-                      actionBadgeStyle = "bg-[#FEF2F2] text-[#B91C1C] border border-[#FEE2E2]";
-                    }
-
-                    return (
-                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-4 px-6 text-sm font-medium text-slate-500 whitespace-nowrap">{act.timestamp}</td>
-                        <td className="py-4 px-6">
-                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold select-none border ${actionBadgeStyle}`}>
-                            {act.action}
-                          </span>
-                        </td>
-                        <td className="py-4 px-6 text-sm font-bold text-slate-900">{act.client}</td>
-                        <td className="py-4 px-6 text-sm font-medium text-slate-500 whitespace-nowrap">{act.record}</td>
-                        <td className="py-4 px-6 text-sm font-bold text-slate-700">{act.detail}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
+      {activeTab === "activity" && (
+        <Card flush title="Activity log" meta={`${activities.length} recent actions`}>
+          <DataTable<ActivityRow>
+            caption="Activity log"
+            rows={activities}
+            rowKey={(a) => `${a.timestamp}-${a.record}`}
+            pageSize={10}
+            empty={<EmptyState title="No activity yet" />}
+            columns={[
+              { id: "time", header: "Time", cell: (a) => <span className="cpc-num cpc-small">{a.timestamp}</span> },
+              {
+                id: "action",
+                header: "Action",
+                cell: (a) => <Badge tone={a.actionType === "deleted" ? "red" : a.actionType === "edited" ? "blue" : "green"}>{a.action}</Badge>,
+              },
+              { id: "client", header: "Client", cell: (a) => a.client },
+              { id: "record", header: "Record", cell: (a) => <span className="cpc-muted">{a.record}</span> },
+              { id: "detail", header: "Detail", wrap: true, cell: (a) => <span className="cpc-small">{a.detail}</span> },
+            ]}
+          />
+        </Card>
       )}
-    </div>
+
+      {toast ? (
+        <div
+          role="status"
+          style={{ position: "fixed", right: 24, bottom: 24, zIndex: 60, background: "#101828", color: "#fff", padding: "12px 16px", borderRadius: 12, fontSize: 14, boxShadow: "0 12px 30px rgba(0,0,0,.25)" }}
+        >
+          {toast.message}
+        </div>
+      ) : null}
+    </ConsoleScope>
   );
 }
 
-/** Where a transaction came from: a bank feed, a statement reconciliation, or typed in by hand. */
-function SourceBadge({ source }: { source: string }) {
-  const tone =
-    source === "Bank"
-      ? "bg-[#EFF8FF] text-[#175CD3] border-[#D1E9FF]"
-      : source === "Reconciliation"
-        ? "bg-[#F4F3FF] text-[#5925DC] border-[#E9D7FE]"
-        : "bg-[#F9FAFB] text-[#344054] border-[#EAECF0]";
-  return <span className={`inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold border select-none ${tone}`}>{source}</span>;
+type ClientRow = (typeof MOCK_CLIENTS)[number];
+type TxRow = (typeof MOCK_TRANSACTIONS)[number];
+type ActivityRow = (typeof MOCK_ACTIVITIES)[number];
+
+const INCOME = "#039855";
+const EXPENSE = "#d92d20";
+
+function parseMoney(value: string) {
+  const n = Number.parseFloat(String(value).replace(/[^0-9.]/g, ""));
+  if (!Number.isFinite(n)) return 0;
+  return /M/i.test(value) ? n * 1_000_000 : /K/i.test(value) ? n * 1000 : n;
+}
+
+/** Income stacked under expenses for each month; the bar's height is the month's total transactions. */
+function StackedColumns({ months, income, expenses }: { months: string[]; income: number[]; expenses: number[] }) {
+  const totals = months.map((_, i) => (income[i] ?? 0) + (expenses[i] ?? 0));
+  const max = Math.max(1, ...totals);
+  return (
+    <div role="img" aria-label="Income and expense transactions by month" style={{ display: "flex", alignItems: "flex-end", gap: "1.2%", height: "16em", paddingTop: "1.2em" }}>
+      {months.map((month, i) => (
+        <div key={month} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: "0.45em", height: "100%" }}>
+          <div
+            title={`${month}: ${income[i]} income + ${expenses[i]} expenses = ${totals[i]} transactions`}
+            style={{ flex: 1, width: "100%", maxWidth: "3.2em", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}
+          >
+            <span className="cpc-small cpc-num cpc-muted" style={{ textAlign: "center", marginBottom: "0.3em" }}>
+              {totals[i]}
+            </span>
+            <div style={{ height: `${((expenses[i] ?? 0) / max) * 85}%`, background: EXPENSE, borderRadius: "6px 6px 0 0" }} />
+            <div style={{ height: `${((income[i] ?? 0) / max) * 85}%`, background: INCOME, borderRadius: (expenses[i] ?? 0) ? 0 : "6px 6px 0 0" }} />
+          </div>
+          <span className="cpc-small cpc-muted">{month}</span>
+        </div>
+      ))}
+    </div>
+  );
 }

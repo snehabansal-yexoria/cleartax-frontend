@@ -244,7 +244,6 @@ export default function ClientsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | "Registered" | "Pending">("All");
   const [activeTab, setActiveTab] = useState<"all" | "pending">("all");
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [accountantFilter, setAccountantFilter] = useState("All");
   const [propertiesFilter, setPropertiesFilter] = useState<"All" | "1-2" | "3-4" | "5+">("All");
   const [portfolioFilter, setPortfolioFilter] = useState<"All" | "lt2" | "2to5" | "gt5">("All");
@@ -473,22 +472,6 @@ export default function ClientsPage() {
           </p>
         </div>
         <div className="flex items-center gap-3 relative">
-          <button
-            onClick={() => setIsFilterOpen(!isFilterOpen)}
-            aria-expanded={isFilterOpen}
-            className={`inline-flex items-center gap-2 px-4 py-2 border rounded-lg text-sm font-semibold transition shadow-sm cursor-pointer ${
-              isFilterOpen || activeFilterCount ? "border-blue-200 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-            type="button"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 5h18M6 12h12M10 19h4" />
-            </svg>
-            Filters
-            {activeFilterCount ? (
-              <span className="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[11px] font-bold leading-none">{activeFilterCount}</span>
-            ) : null}
-          </button>
 
           <ExportMenu
             filename="clients"
@@ -506,7 +489,7 @@ export default function ClientsPage() {
               { header: "Documents", value: (c: ClientData) => c.documents },
             ]}
           />
-          <Link href="/dashboard/admin/invite?role=client" className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-semibold text-white transition shadow-sm">
+          <Link href="/dashboard/admin/invite?role=client" className="inline-flex items-center gap-2 h-10 px-4 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-semibold text-white transition shadow-sm">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5">
               <path strokeLinecap="round" strokeLinejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
             </svg>
@@ -596,70 +579,68 @@ export default function ClientsPage() {
           </div>
         </div>
 
-        {isFilterOpen && (
-          <div className="flex flex-wrap items-end gap-4 px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-            {[
-              {
-                id: "f-status",
-                label: "Status",
-                value: statusFilter,
-                set: (v: string) => setStatusFilter(v as typeof statusFilter),
-                options: [["All", "All statuses"], ["Registered", "Registered"], ["Pending", "Pending"]],
-              },
-              {
-                id: "f-accountant",
-                label: "Accountant",
-                value: accountantFilter,
-                set: setAccountantFilter,
-                options: [["All", "All accountants"], ...accountantOptions.map((name) => [name, name])],
-              },
-              {
-                id: "f-props",
-                label: "Properties",
-                value: propertiesFilter,
-                set: (v: string) => setPropertiesFilter(v as typeof propertiesFilter),
-                options: [["All", "Any number"], ["1-2", "1–2"], ["3-4", "3–4"], ["5+", "5 or more"]],
-              },
-              {
-                id: "f-portfolio",
-                label: "Portfolio value",
-                value: portfolioFilter,
-                set: (v: string) => setPortfolioFilter(v as typeof portfolioFilter),
-                options: [["All", "Any value"], ["lt2", "Under $2M"], ["2to5", "$2M – $5M"], ["gt5", "Over $5M"]],
-              },
-            ].map((field) => (
-              <label key={field.id} htmlFor={field.id} className="flex flex-col gap-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                {field.label}
-                <select
-                  id={field.id}
-                  value={field.value}
-                  onChange={(e) => field.set(e.target.value)}
-                  className="h-9 min-w-[170px] border border-slate-200 rounded-lg px-3 text-[13px] font-semibold normal-case tracking-normal text-slate-700 bg-white focus:outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  {field.options.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            {activeFilterCount ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusFilter("All");
-                  setAccountantFilter("All");
-                  setPropertiesFilter("All");
-                  setPortfolioFilter("All");
-                }}
-                className="h-9 px-3 text-[13px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+        <div className="flex flex-wrap items-end gap-4 px-6 py-4 border-b border-slate-100 bg-slate-50/50">
+          {[
+            {
+              id: "f-status",
+              label: "Status",
+              value: statusFilter,
+              set: (v: string) => setStatusFilter(v as typeof statusFilter),
+              options: [["All", "All statuses"], ["Registered", "Registered"], ["Pending", "Pending"]],
+            },
+            {
+              id: "f-accountant",
+              label: "Accountant",
+              value: accountantFilter,
+              set: setAccountantFilter,
+              options: [["All", "All accountants"], ...accountantOptions.map((name) => [name, name])],
+            },
+            {
+              id: "f-props",
+              label: "Properties",
+              value: propertiesFilter,
+              set: (v: string) => setPropertiesFilter(v as typeof propertiesFilter),
+              options: [["All", "Any number"], ["1-2", "1–2"], ["3-4", "3–4"], ["5+", "5 or more"]],
+            },
+            {
+              id: "f-portfolio",
+              label: "Portfolio value",
+              value: portfolioFilter,
+              set: (v: string) => setPortfolioFilter(v as typeof portfolioFilter),
+              options: [["All", "Any value"], ["lt2", "Under $2M"], ["2to5", "$2M – $5M"], ["gt5", "Over $5M"]],
+            },
+          ].map((field) => (
+            <label key={field.id} htmlFor={field.id} className="flex flex-col gap-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              {field.label}
+              <select
+                id={field.id}
+                value={field.value}
+                onChange={(e) => field.set(e.target.value)}
+                className="h-10 min-w-[170px] border border-slate-200 rounded-lg px-3 text-[13px] font-semibold normal-case tracking-normal text-slate-700 bg-white focus:outline-none focus:border-blue-500 cursor-pointer"
               >
-                Clear filters
-              </button>
-            ) : null}
-          </div>
-        )}
+                {field.options.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {activeFilterCount ? (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("All");
+                setAccountantFilter("All");
+                setPropertiesFilter("All");
+                setPortfolioFilter("All");
+              }}
+              className="h-9 px-3 text-[13px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+            >
+              Clear filters
+            </button>
+          ) : null}
+        </div>
 
         {/* Responsive Table */}
         <div className="w-full overflow-x-auto">
@@ -737,14 +718,14 @@ export default function ClientsPage() {
                       {client.status === "Pending" ? (
                         <button
                           onClick={() => triggerToast(`Invitation link resent to ${client.email}`)}
-                          className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer font-sans"
+                          className="h-8 px-3 whitespace-nowrap border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer font-sans"
                         >
                           Resend invite
                         </button>
                       ) : (
                         <button
                           onClick={() => handleClientClick(client)}
-                          className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-bold text-slate-800 transition cursor-pointer font-sans"
+                          className="h-8 px-3 whitespace-nowrap bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-bold text-slate-800 transition cursor-pointer font-sans"
                         >
                           View
                         </button>

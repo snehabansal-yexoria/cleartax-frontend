@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Children, type CSSProperties, type ReactNode } from "react";
+import { Children, useState, type CSSProperties, type ReactNode } from "react";
 import { initials, toneFor } from "../lib/format";
 
 export function cx(...names: (string | false | null | undefined)[]) {
@@ -201,13 +201,17 @@ export function BarList({
   color = "var(--cpc-blue)",
   loading,
   emptyText = "Nothing to show yet.",
+  limit,
 }: {
   rows: BarRow[];
   labelWidth?: string;
   color?: string;
   loading?: boolean;
   emptyText?: string;
+  /** Show only the first `limit` rows, with a "Show all" link for the rest. */
+  limit?: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
   if (loading) {
     return (
       <div className="cpc-barlist" aria-busy="true">
@@ -221,9 +225,12 @@ export function BarList({
     return <p className="cpc-muted cpc-small">{emptyText}</p>;
   }
   const max = Math.max(...rows.map((row) => row.value), 1);
+  const capped = limit != null && rows.length > limit && !expanded;
+  const shown = capped ? rows.slice(0, limit) : rows;
   return (
+    <div>
     <div className="cpc-barlist">
-      {rows.map((row, index) => (
+      {shown.map((row, index) => (
         <div
           key={row.key ?? index}
           className="cpc-barlist-row"
@@ -236,6 +243,12 @@ export function BarList({
           <span className="cpc-barlist-value">{row.display ?? row.value}</span>
         </div>
       ))}
+    </div>
+      {limit != null && rows.length > limit ? (
+        <button type="button" className="cpc-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Show less" : `Show all ${rows.length}`}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -445,9 +458,10 @@ export function SearchField({
   );
 }
 
-export function FilterBar({ children, end }: { children: ReactNode; end?: ReactNode }) {
+/** Filter row. `flat` is for use inside a card, above its table: no box of its own. */
+export function FilterBar({ children, end, flat }: { children: ReactNode; end?: ReactNode; flat?: boolean }) {
   return (
-    <section className="cpc-filters" aria-label="Filters">
+    <section className={cx("cpc-filters", flat && "cpc-filters-flat")} aria-label="Filters">
       {children}
       {end ? <div className="cpc-filters-end">{end}</div> : null}
     </section>

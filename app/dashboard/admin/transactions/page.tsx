@@ -5,12 +5,11 @@ import ConsoleScope from "../_components/ConsoleScope";
 import { DataTable } from "../../_console/components/DataTable";
 import { DateRangeFilter, isoDay, useDateRange } from "../../_console/components/DateRange";
 import { ExportMenu } from "../../_console/components/ExportMenu";
-import { Badge, BarList, Card, EmptyState, FilterBar, Kpi, KpiGrid, Legend, PageHeader, SearchField, SelectField } from "../../_console/components/ui";
+import { Badge, BarList, Card, EmptyState, FilterBar, Kpi, KpiGrid, PageHeader, SearchField, SelectField } from "../../_console/components/ui";
 import { formatDate, formatNumber } from "../../_console/lib/format";
 import { ACCOUNTANTS, TX_SOURCES, exactMoney, money, reconciledByAccountant, reportData, type ReportTransaction, type TxSource } from "../_lib/reportData";
 
 const SOURCE_TONE: Record<TxSource, "blue" | "purple" | "gray"> = { Bank: "blue", Reconciliation: "purple", Manual: "gray" };
-const DOCS_COLOR = "#2f5bd3";
 const STATEMENTS_COLOR = "#0f7b6c";
 
 export default function TransactionsReportPage() {
@@ -42,7 +41,6 @@ export default function TransactionsReportPage() {
   }, [reviewed]);
 
   const reconciled = useMemo(() => reconciledByAccountant(range.range.days), [range.range.days]);
-  const maxReconciled = Math.max(1, ...reconciled.map((row) => Math.max(row.documents, row.statements)));
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -100,6 +98,7 @@ export default function TransactionsReportPage() {
         <Card title="Category breakdown" meta="Reviewed transactions only">
           <BarList
             labelWidth="10em"
+            limit={6}
             emptyText="No reviewed transactions in this period."
             rows={categories.map(([name, row]) => ({
               key: name,
@@ -115,48 +114,27 @@ export default function TransactionsReportPage() {
           />
         </Card>
 
-        <Card
-          title="Reconciled by accountant"
-          meta={`Documents and bank statements · highest first · ${range.range.label}`}
-          actions={
-            <Legend
-              items={[
-                { label: "Documents", color: DOCS_COLOR },
-                { label: "Bank statements", color: STATEMENTS_COLOR },
-              ]}
-            />
-          }
-        >
-          <div className="cpc-barlist">
-            {reconciled.map((row) => (
-              <div key={row.name} style={{ display: "grid", gridTemplateColumns: "minmax(0, 9em) minmax(0, 1fr)", gap: "0.85em", alignItems: "center" }}>
-                <span className="cpc-strong" style={{ fontSize: "0.93em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {row.name}
-                </span>
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.35em" }}>
-                  {[
-                    { value: row.documents, color: DOCS_COLOR, label: "documents" },
-                    { value: row.statements, color: STATEMENTS_COLOR, label: "statements" },
-                  ].map((bar) => (
-                    <div key={bar.label} style={{ display: "flex", alignItems: "center", gap: "0.6em" }}>
-                      <div className="cpc-bar">
-                        <span style={{ width: `${(bar.value / maxReconciled) * 100}%`, background: bar.color }} />
-                      </div>
-                      <span className="cpc-small cpc-num" style={{ minWidth: "7.5em", textAlign: "right" }}>
-                        <strong>{formatNumber(bar.value)}</strong> <span className="cpc-muted">{bar.label}</span>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+        <Card title="Bank statements reconciled" meta={`By accountant · highest first · ${range.range.label}`}>
+          <BarList
+            labelWidth="9em"
+            color={STATEMENTS_COLOR}
+            limit={6}
+            rows={reconciled.map((row) => ({
+              key: row.name,
+              label: row.name,
+              value: row.statements,
+              display: (
+                <>
+                  <strong>{formatNumber(row.statements)}</strong> <span>statements</span>
+                </>
+              ),
+            }))}
+          />
         </Card>
       </div>
 
       <Card flush title="Recent transactions" meta={`${formatNumber(visible.length)} of ${formatNumber(inRange.length)} in this period`}>
-        <div style={{ padding: "0 1.15em" }}>
-          <FilterBar
+        <FilterBar flat
             end={
               filtersOn ? (
                 <button
@@ -191,7 +169,6 @@ export default function TransactionsReportPage() {
             />
             <SelectField id="tx-acc" label="Added by" value={accountant} onChange={setAccountant} options={[{ value: "all", label: "All accountants" }, ...ACCOUNTANTS.map((value) => ({ value, label: value }))]} />
           </FilterBar>
-        </div>
         <DataTable<ReportTransaction>
           caption="Recent transactions"
           rows={visible}

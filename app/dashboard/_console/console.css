@@ -1610,3 +1610,94 @@ a.cpc-kpi:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Admin report pages: consistent sizes.
+   One button height (40px, 32px small) and one pill height (36px) everywhere,
+   filters inside a card sit flat above the table, and table edges line up
+   with the card's own padding.
+   ------------------------------------------------------------------------ */
+.cpc-embed .cpc-btn {
+  min-height: 40px;
+  height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+  line-height: 1;
+  gap: 8px;
+}
+
+.cpc-embed .cpc-btn-sm {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.cpc-embed .cpc-preset {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+  border-color: var(--cpc-line-2);
+}
+
+.cpc-embed .cpc-preset.is-on {
+  color: #fff;
+}
+
+.cpc-embed .cpc-presets {
+  gap: 6px;
+}
+
+.cpc-embed .cpc-input,
+.cpc-embed .cpc-select {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.cpc-embed .cpc-filters-flat {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0 24px 18px;
+}
+
+.cpc-embed .cpc-table th:first-child,
+.cpc-embed .cpc-table td:first-child {
+  padding-left: 24px;
+}
+
+.cpc-embed .cpc-table th:last-child,
+.cpc-embed .cpc-table td:last-child {
+  padding-right: 24px;
+}
+
+.cpc-embed .cpc-table-foot {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.cpc-embed .cpc-table-foot .cpc-select {
+  min-height: 32px;
+  height: 32px;
+}
+
+/* "Show all" under a long chart list */
+.cpc-more {
+  margin-top: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1570ef;
+  font: inherit;
+  font-size: 0.93em;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cpc-more:hover {
+  text-decoration: underline;
+}

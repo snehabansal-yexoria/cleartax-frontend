@@ -390,7 +390,7 @@ export default function AdminPage() {
                           value={customFrom}
                           max={customTo || undefined}
                           onChange={(e) => setCustomFrom(e.target.value)}
-                          style={{ border: "1px solid #d0d5dd", borderRadius: 8, padding: "6px 8px", fontSize: 13 }}
+                          style={{ border: "1px solid #d0d5dd", borderRadius: 8, height: 36, padding: "0 8px", fontSize: 13 }}
                         />
                       </label>
                       <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600, color: "#475467" }}>
@@ -401,7 +401,7 @@ export default function AdminPage() {
                           min={customFrom || undefined}
                           max={isoDay(new Date())}
                           onChange={(e) => setCustomTo(e.target.value)}
-                          style={{ border: "1px solid #d0d5dd", borderRadius: 8, padding: "6px 8px", fontSize: 13 }}
+                          style={{ border: "1px solid #d0d5dd", borderRadius: 8, height: 36, padding: "0 8px", fontSize: 13 }}
                         />
                       </label>
                       <button
@@ -731,7 +731,8 @@ export default function AdminPage() {
                     onClick={() => setPerfRangeId(preset.id)}
                     aria-pressed={perfRangeId === preset.id}
                     style={{
-                      padding: "7px 12px",
+                      height: 36,
+                      padding: "0 14px",
                       fontSize: 13,
                       fontWeight: 600,
                       border: "none",
@@ -753,7 +754,7 @@ export default function AdminPage() {
                     value={perfFrom}
                     max={perfTo || undefined}
                     onChange={(e) => setPerfFrom(e.target.value)}
-                    style={{ border: "1px solid #d0d5dd", borderRadius: 8, padding: "6px 8px", fontSize: 13 }}
+                    style={{ border: "1px solid #d0d5dd", borderRadius: 8, height: 36, padding: "0 8px", fontSize: 13 }}
                   />
                   <span style={{ color: "#98a2b3", fontSize: 13 }}>to</span>
                   <input
@@ -763,7 +764,7 @@ export default function AdminPage() {
                     min={perfFrom || undefined}
                     max={isoDay(new Date())}
                     onChange={(e) => setPerfTo(e.target.value)}
-                    style={{ border: "1px solid #d0d5dd", borderRadius: 8, padding: "6px 8px", fontSize: 13 }}
+                    style={{ border: "1px solid #d0d5dd", borderRadius: 8, height: 36, padding: "0 8px", fontSize: 13 }}
                   />
                 </>
               )}

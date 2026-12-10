@@ -56,7 +56,7 @@ export default function EntitiesReportPage() {
     .filter((row) => row.count > 0)
     .sort((a, b) => b.count - a.count);
 
-  const mostProperties = [...entities].sort((a, b) => b.propertyIds.length - a.propertyIds.length || b.value - a.value).slice(0, 10);
+  const mostProperties = [...entities].filter((e) => e.propertyIds.length > 0).sort((a, b) => b.propertyIds.length - a.propertyIds.length || b.value - a.value);
 
   const visible = (() => {
     const needle = query.trim().toLowerCase();
@@ -128,9 +128,10 @@ export default function EntitiesReportPage() {
           />
         </Card>
 
-        <Card title="Most properties by entity" meta="Top 10, highest first">
+        <Card title="Most properties by entity" meta="Highest first">
           <BarList
             labelWidth="12em"
+            limit={6}
             rows={mostProperties.map((e) => ({
               key: e.id,
               label: e.name,
@@ -147,8 +148,7 @@ export default function EntitiesReportPage() {
       </div>
 
       <Card flush title="All entities" meta={`${formatNumber(visible.length)} of ${formatNumber(entities.length)} shown`}>
-        <div style={{ padding: "0 1.15em" }}>
-          <FilterBar
+        <FilterBar flat
             end={
               filtersOn ? (
                 <button
@@ -202,7 +202,6 @@ export default function EntitiesReportPage() {
               ]}
             />
           </FilterBar>
-        </div>
         <DataTable<ReportEntity>
           caption="All entities"
           rows={visible}
