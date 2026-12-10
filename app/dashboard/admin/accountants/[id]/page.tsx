@@ -51,8 +51,8 @@ const ACCOUNTANT_DETAILS: Record<string, any> = {
     },
     chartData: {
       months: ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"],
-      reconciled: [52, 48, 60, 58, 72, 64, 55, 68, 78, 74, 80, 84],
-      unclassified: [22, 18, 28, 24, 28, 20, 18, 22, 30, 28, 32, 36]
+      income: [52, 48, 60, 58, 72, 64, 55, 68, 78, 74, 80, 84],
+      expenses: [22, 18, 28, 24, 28, 20, 18, 22, 30, 28, 32, 36]
     }
   },
   "satnam-singh": {
@@ -81,8 +81,8 @@ const ACCOUNTANT_DETAILS: Record<string, any> = {
     },
     chartData: {
       months: ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"],
-      reconciled: [42, 38, 48, 45, 52, 44, 38, 55, 56, 54, 58, 60],
-      unclassified: [32, 28, 30, 24, 34, 28, 24, 20, 22, 25, 24, 22]
+      income: [42, 38, 48, 45, 52, 44, 38, 55, 56, 54, 58, 60],
+      expenses: [32, 28, 30, 24, 34, 28, 24, 20, 22, 25, 24, 22]
     }
   },
   "priya-rajan": {
@@ -111,8 +111,8 @@ const ACCOUNTANT_DETAILS: Record<string, any> = {
     },
     chartData: {
       months: ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"],
-      reconciled: [58, 52, 68, 65, 80, 70, 58, 82, 84, 82, 85, 87],
-      unclassified: [12, 10, 14, 12, 16, 12, 10, 8, 12, 14, 10, 9]
+      income: [58, 52, 68, 65, 80, 70, 58, 82, 84, 82, 85, 87],
+      expenses: [12, 10, 14, 12, 16, 12, 10, 8, 12, 14, 10, 9]
     }
   },
   "michael-chen": {
@@ -141,8 +141,8 @@ const ACCOUNTANT_DETAILS: Record<string, any> = {
     },
     chartData: {
       months: ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"],
-      reconciled: [22, 18, 25, 22, 30, 24, 20, 28, 31, 29, 32, 34],
-      unclassified: [48, 42, 50, 44, 52, 46, 40, 36, 42, 45, 41, 38]
+      income: [22, 18, 25, 22, 30, 24, 20, 28, 31, 29, 32, 34],
+      expenses: [48, 42, 50, 44, 52, 46, 40, 36, 42, 45, 41, 38]
     }
   },
   "jessica-tran": {
@@ -171,8 +171,8 @@ const ACCOUNTANT_DETAILS: Record<string, any> = {
     },
     chartData: {
       months: ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"],
-      reconciled: [48, 44, 54, 52, 64, 54, 48, 65, 68, 66, 70, 72],
-      unclassified: [20, 18, 22, 18, 24, 18, 20, 14, 16, 18, 16, 15]
+      income: [48, 44, 54, 52, 64, 54, 48, 65, 68, 66, 70, 72],
+      expenses: [20, 18, 22, 18, 24, 18, 20, 14, 16, 18, 16, 15]
     }
   },
   "nina-wong": {
@@ -201,8 +201,8 @@ const ACCOUNTANT_DETAILS: Record<string, any> = {
     },
     chartData: {
       months: ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"],
-      reconciled: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      unclassified: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      income: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      expenses: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     }
   }
 };
@@ -222,19 +222,19 @@ const MOCK_CLIENTS = [
 ];
 
 const MOCK_TRANSACTIONS = [
-  { date: "Jun 10", client: "Sneha Bansal", property: "12 Maple St", description: "Rental income — June", category: "Rental income", amount: "+$2,400", isPositive: true, status: "Reconciled" },
-  { date: "Jun 9", client: "Mark Williams", property: "7 Oak Ave", description: "Council rates Q4", category: "Council rates", amount: "-$840", isPositive: false, status: "Reconciled" },
-  { date: "Jun 8", client: "Boris Petrov", property: "22 Beach Rd", description: "Maintenance — plumbing", category: "Maintenance", amount: "-$380", isPositive: false, status: "Unclassified" },
-  { date: "Jun 7", client: "Sneha Bansal", property: "4 River Ln", description: "Property management fee", category: "Management fees", amount: "-$310", isPositive: false, status: "Reconciled" },
-  { date: "Jun 6", client: "John Doe", property: "8 Pine Rd", description: "Water connection", category: "Utilities", amount: "-$120", isPositive: false, status: "Reconciled" },
-  { date: "Jun 5", client: "Sarah Connor", property: "34 View St", description: "Quarterly Rent", category: "Rental income", amount: "+$3,100", isPositive: true, status: "Reconciled" },
-  { date: "Jun 4", client: "David Miller", property: "15 Hill Rd", description: "Roof repair", category: "Maintenance", amount: "-$1,200", isPositive: false, status: "Unclassified" },
-  { date: "Jun 3", client: "Emily Watson", property: "56 High St", description: "Insurance premium", category: "Insurance", amount: "-$450", isPositive: false, status: "Reconciled" }
+  { date: "Jun 10", client: "Sneha Bansal", property: "12 Maple St", description: "Rental income — June", category: "Rental income", amount: "+$2,400", isPositive: true, source: "Bank" },
+  { date: "Jun 9", client: "Mark Williams", property: "7 Oak Ave", description: "Council rates Q4", category: "Council rates", amount: "-$840", isPositive: false, source: "Bank" },
+  { date: "Jun 8", client: "Boris Petrov", property: "22 Beach Rd", description: "Maintenance — plumbing", category: "Maintenance", amount: "-$380", isPositive: false, source: "Manual" },
+  { date: "Jun 7", client: "Sneha Bansal", property: "4 River Ln", description: "Property management fee", category: "Management fees", amount: "-$310", isPositive: false, source: "Reconciliation" },
+  { date: "Jun 6", client: "John Doe", property: "8 Pine Rd", description: "Water connection", category: "Utilities", amount: "-$120", isPositive: false, source: "Bank" },
+  { date: "Jun 5", client: "Sarah Connor", property: "34 View St", description: "Quarterly Rent", category: "Rental income", amount: "+$3,100", isPositive: true, source: "Bank" },
+  { date: "Jun 4", client: "David Miller", property: "15 Hill Rd", description: "Roof repair", category: "Maintenance", amount: "-$1,200", isPositive: false, source: "Manual" },
+  { date: "Jun 3", client: "Emily Watson", property: "56 High St", description: "Insurance premium", category: "Insurance", amount: "-$450", isPositive: false, source: "Reconciliation" }
 ];
 
 const MOCK_ACTIVITIES = [
   { timestamp: "Jun 10, 09:14", action: "Added property", actionType: "added", client: "Sneha Bansal", record: "12 Maple St · #PROP-0091", detail: "New: Residential · Vacant · $820K" },
-  { timestamp: "Jun 9, 14:32", action: "Edited transaction", actionType: "edited", client: "Mark Williams", record: "#TXN-1820", detail: "Category: Unclassified → Rental income" },
+  { timestamp: "Jun 9, 14:32", action: "Edited transaction", actionType: "edited", client: "Mark Williams", record: "#TXN-1820", detail: "Category: Other income → Rental income" },
   { timestamp: "Jun 8, 11:05", action: "Deleted entity", actionType: "deleted", client: "Mark Williams", record: "Old Partnership · #ENT-0014", detail: "Deleted — snapshot retained" },
   { timestamp: "Jun 7, 10:20", action: "Added transaction", actionType: "added_tx", client: "Boris Petrov", record: "22 Beach Rd · #TXN-1791", detail: "New: Expense · Maintenance · $380K" },
   { timestamp: "Jun 6, 16:45", action: "Edited transaction", actionType: "edited", client: "John Doe", record: "#TXN-1644", detail: "Amount: -$110 → -$120" },
@@ -279,7 +279,7 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
   const [toast, setToast] = useState<{ message: string; type: "success" | "info" | "error" } | null>(null);
 
   const [clientSearchQuery, setClientSearchQuery] = useState("");
-  const [transactionStatusFilter, setTransactionStatusFilter] = useState("All");
+  const [transactionSourceFilter, setTransactionSourceFilter] = useState("All");
 
   const clients = useMemo(() => {
     const list = getClientsForAccountant(accountant);
@@ -290,9 +290,9 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
 
   const transactions = useMemo(() => {
     const list = getTransactionsForAccountant(accountant, getClientsForAccountant(accountant));
-    if (transactionStatusFilter === "All") return list;
-    return list.filter(t => t.status.toLowerCase() === transactionStatusFilter.toLowerCase());
-  }, [accountant, transactionStatusFilter]);
+    if (transactionSourceFilter === "All") return list;
+    return list.filter(t => t.source === transactionSourceFilter);
+  }, [accountant, transactionSourceFilter]);
 
   const activities = useMemo(() => {
     return getActivityLogForAccountant(accountant, getClientsForAccountant(accountant));
@@ -369,8 +369,8 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
               },
               chartData: {
                 months: ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"],
-                reconciled: isPending ? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] : [52, 48, 60, 58, 72, 64, 55, 68, 78, 74, 80, 84],
-                unclassified: isPending ? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] : [22, 18, 28, 24, 28, 20, 18, 22, 30, 28, 32, 36]
+                income: isPending ? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] : [52, 48, 60, 58, 72, 64, 55, 68, 78, 74, 80, 84],
+                expenses: isPending ? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] : [22, 18, 28, 24, 28, 20, 18, 22, 30, 28, 32, 36]
               }
             });
           } else {
@@ -393,21 +393,21 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
     if (!accountant || !accountant.chartData) return null;
 
     const chartHeight = 160;
-    const chartWidth = 540;
+    const chartWidth = 1140;
     const xStart = 45;
     const yStart = 20;
     const spacing = chartWidth / 12;
-    const barWidth = 20;
+    const barWidth = 40;
 
-    const reconciled = accountant.chartData.reconciled;
-    const unclassified = accountant.chartData.unclassified;
+    const reconciled = accountant.chartData.income;
+    const unclassified = accountant.chartData.expenses;
     const months = accountant.chartData.months;
 
     const maxVal = 120;
 
     return (
       <div className="relative w-full">
-        <svg viewBox="0 0 600 220" className="w-full h-auto overflow-visible">
+        <svg viewBox="0 0 1200 220" className="w-full h-auto overflow-visible">
           {/* Horizontal grid lines */}
           {[0, 20, 40, 60, 80, 100, 120].map((gridVal) => {
             const y = yStart + chartHeight - (gridVal / maxVal) * chartHeight;
@@ -457,7 +457,7 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
                 {recH > 0 && (
                   <path
                     d={recPathD}
-                    fill={isHovered ? "#1D4ED8" : "#2563EB"}
+                    fill={isHovered ? "#027A48" : "#039855"}
                     className="transition-all duration-150"
                   />
                 )}
@@ -466,7 +466,7 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
                 {uncH > 0 && (
                   <path
                     d={uncPathD}
-                    fill={isHovered ? "#B43D0A" : "#C2410C"}
+                    fill={isHovered ? "#B42318" : "#D92D20"}
                     className="transition-all duration-150"
                   />
                 )}
@@ -491,7 +491,7 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
           <div
             className="absolute bg-slate-900/95 text-white rounded-xl p-3 shadow-xl text-xs pointer-events-none transition-all duration-100 z-10 flex flex-col gap-1.5 min-w-[130px] border border-slate-800 backdrop-blur-sm"
             style={{
-              left: `${((xStart + hoveredIdx * spacing + (spacing - barWidth) / 2 + barWidth / 2) / 600) * 100}%`,
+              left: `${((xStart + hoveredIdx * spacing + (spacing - barWidth) / 2 + barWidth / 2) / 1200) * 100}%`,
               top: `${((yStart + chartHeight - ((reconciled[hoveredIdx] + unclassified[hoveredIdx]) / maxVal) * chartHeight) / 220) * 100}%`,
               transform: 'translate(-50%, -115%)',
             }}
@@ -500,15 +500,15 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
               {months[hoveredIdx]}
             </div>
             <div className="flex justify-between gap-4 font-sans">
-              <span className="text-slate-400">Reconciled</span>
-              <span className="font-bold text-blue-400">{reconciled[hoveredIdx]}</span>
+              <span className="text-slate-400">Income</span>
+              <span className="font-bold text-emerald-400">{reconciled[hoveredIdx]}</span>
             </div>
             <div className="flex justify-between gap-4 font-sans">
-              <span className="text-slate-400">Unclassified</span>
-              <span className="font-bold text-orange-400">{unclassified[hoveredIdx]}</span>
+              <span className="text-slate-400">Expenses</span>
+              <span className="font-bold text-red-400">{unclassified[hoveredIdx]}</span>
             </div>
             <div className="flex justify-between gap-4 border-t border-slate-800 pt-1 mt-0.5 font-bold font-sans">
-              <span className="text-slate-200 font-semibold">Total</span>
+              <span className="text-slate-200 font-semibold">Total transactions</span>
               <span>{reconciled[hoveredIdx] + unclassified[hoveredIdx]}</span>
             </div>
             {/* Tooltip tail pointer */}
@@ -570,15 +570,6 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
             <div>
               <div className="flex items-center gap-2.5">
                 <h1 className="text-2xl text-slate-900 tracking-tight">{accountant.name}</h1>
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold ${accountant.status === "Active"
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-amber-50 text-amber-700 border border-amber-200"
-                    }`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${accountant.status === "Active" ? "bg-emerald-500" : "bg-amber-500"}`} />
-                  {accountant.status}
-                </span>
               </div>
               <p className="text-sm text-slate-500 mt-1">
                 {accountant.role}
@@ -592,16 +583,6 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => triggerToast(`Drafting message thread for ${accountant.name}...`, "info")}
-              className="inline-flex items-center gap-1.5 px-4 py-2 border border-slate-200 bg-white rounded-lg text-xs text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer"
-              type="button"
-            >
-              <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75" />
-              </svg>
-              Message
-            </button>
             <button
               onClick={() => triggerToast(`Modifying profile rules for ${accountant.name}...`, "info")}
               className="inline-flex items-center gap-1.5 px-4 py-2 border border-slate-200 bg-white rounded-lg text-xs text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer"
@@ -618,11 +599,11 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
               type="button"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none">
-                <g clip-path="url(#clip0_1348_9540)">
-                  <path d="M9.33203 12.25V11.0833C9.33203 10.4645 9.0862 9.871 8.64861 9.43342C8.21103 8.99583 7.61754 8.75 6.9987 8.75H2.91536C2.29653 8.75 1.70303 8.99583 1.26545 9.43342C0.827864 9.871 0.582031 10.4645 0.582031 11.0833V12.25" stroke="#C03A2B" stroke-linecap="round" stroke-linejoin="round" />
-                  <path d="M4.95833 6.41667C6.247 6.41667 7.29167 5.372 7.29167 4.08333C7.29167 2.79467 6.247 1.75 4.95833 1.75C3.66967 1.75 2.625 2.79467 2.625 4.08333C2.625 5.372 3.66967 6.41667 4.95833 6.41667Z" stroke="#C03A2B" stroke-linecap="round" stroke-linejoin="round" />
-                  <path d="M10.5 4.66602L13.4167 7.58268" stroke="#C03A2B" stroke-linecap="round" stroke-linejoin="round" />
-                  <path d="M13.4167 4.66602L10.5 7.58268" stroke="#C03A2B" stroke-linecap="round" stroke-linejoin="round" />
+                <g clipPath="url(#clip0_1348_9540)">
+                  <path d="M9.33203 12.25V11.0833C9.33203 10.4645 9.0862 9.871 8.64861 9.43342C8.21103 8.99583 7.61754 8.75 6.9987 8.75H2.91536C2.29653 8.75 1.70303 8.99583 1.26545 9.43342C0.827864 9.871 0.582031 10.4645 0.582031 11.0833V12.25" stroke="#C03A2B" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M4.95833 6.41667C6.247 6.41667 7.29167 5.372 7.29167 4.08333C7.29167 2.79467 6.247 1.75 4.95833 1.75C3.66967 1.75 2.625 2.79467 2.625 4.08333C2.625 5.372 3.66967 6.41667 4.95833 6.41667Z" stroke="#C03A2B" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M10.5 4.66602L13.4167 7.58268" stroke="#C03A2B" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M13.4167 4.66602L10.5 7.58268" stroke="#C03A2B" strokeLinecap="round" strokeLinejoin="round" />
                 </g>
                 <defs>
                   <clipPath id="clip0_1348_9540">
@@ -656,21 +637,6 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
           <p className="!text-[12px] text-slate-custom mt-1 ">This FY</p>
         </div>
 
-        <div className="p-6 flex-1">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Reconciliation</p>
-          <span className="!text-[28px] font-semibold text-emerald-600 mt-1.5 block">
-            {accountant.stats.reconciliation}%
-          </span>
-          <p className="!text-[12px] text-slate-custom mt-1 ">
-            Org target: 80%
-          </p>
-        </div>
-
-        <div className="p-6 flex-1">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Unclassified</p>
-          <span className="!text-[28px] font-semibold text-amber-700 mt-1.5 block">{accountant.stats.unclassified}</span>
-          <p className="!text-[12px] text-slate-custom mt-1 ">Open items</p>
-        </div>
       </div>
 
       {/* Tabs */}
@@ -692,59 +658,27 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
         </nav>
       </div>
 
-      {/* Two Column Grid widgets for Overview Tab */}
+      {/* Overview: income + expenses = total transactions, month by month */}
       {activeTab === "overview" && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Stacked Chart Card (Left 2 cols) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-6 lg:col-span-2 relative">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-base font-bold text-slate-900 font-sans">Monthly transaction activity</h3>
-              <span className="text-sm text-slate-400 font-normal font-sans">FY 2025–26</span>
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-6 relative">
+          <div className="flex justify-between items-start mb-4 gap-4 flex-wrap">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 font-sans">Monthly transactions</h3>
+              <p className="text-[13px] text-slate-500 mt-0.5">Income + expenses = total transactions</p>
             </div>
-            {/* Legend */}
-            <div className="flex items-center gap-4 text-[13px] font-normal text-slate-500 mb-6 font-sans">
+            <div className="flex items-center gap-4 text-[13px] text-slate-500 font-sans">
               <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-[3px] bg-[#2563EB]" />
-                Reconciled
+                <span className="w-3 h-3 rounded-[3px] bg-[#039855]" />
+                Income
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-[3px] bg-[#C2410C]" />
-                Unclassified
+                <span className="w-3 h-3 rounded-[3px] bg-[#D92D20]" />
+                Expenses
               </div>
-            </div>
-            {renderStackedChart()}
-          </div>
-
-          {/* Performance Summary Card (Right 1 col) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-5">
-            <h3 className="text-base font-bold text-slate-900 mb-4">Performance summary</h3>
-            <div className="divide-y divide-slate-100">
-              <div className="py-3.5 flex justify-between items-center text-sm font-medium">
-                <span className="text-slate-500">Properties managed</span>
-                <span className="font-semibold text-slate-800">{accountant.performance.properties}</span>
-              </div>
-              <div className="py-3.5 flex justify-between items-center text-sm font-medium">
-                <span className="text-slate-500">Entities managed</span>
-                <span className="font-semibold text-slate-800">{accountant.performance.entities}</span>
-              </div>
-              <div className="py-3.5 flex justify-between items-center text-sm font-medium">
-                <span className="text-slate-500">Revenue (FY)</span>
-                <span className="font-bold text-emerald-600">{accountant.performance.revenue}</span>
-              </div>
-              <div className="py-3.5 flex justify-between items-center text-sm font-medium">
-                <span className="text-slate-500">Expenses (FY)</span>
-                <span className="font-semibold text-slate-800">{accountant.performance.expenses}</span>
-              </div>
-              <div className="py-3.5 flex justify-between items-center text-sm font-medium">
-                <span className="text-slate-500">Net profit</span>
-                <span className="font-bold text-emerald-600">{accountant.performance.netProfit}</span>
-              </div>
-              <div className="py-3.5 flex justify-between items-center text-sm font-medium">
-                <span className="text-slate-500">Documents uploaded</span>
-                <span className="font-semibold text-slate-800">{accountant.performance.documents}</span>
-              </div>
+              <span className="text-slate-400">FY 2025–26</span>
             </div>
           </div>
+          {renderStackedChart()}
         </div>
       )}
 
@@ -782,7 +716,6 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
                     <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Entities</th>
                     <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Portfolio Value</th>
                     <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Transactions</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Unclassified</th>
                     <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Net Profit</th>
                     <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider w-[100px]"></th>
                   </tr>
@@ -805,14 +738,6 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
                       <td className="py-3 px-6 text-sm font-medium text-slate-700">{client.entities}</td>
                       <td className="py-3 px-6 text-sm font-medium text-slate-900">{client.portfolio}</td>
                       <td className="py-3 px-6 text-sm font-medium text-slate-900">{client.transactions}</td>
-                      <td className="py-3 px-6">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold select-none ${client.unclassified > 15
-                          ? "bg-[#FEF2F2] text-[#EF4444]"
-                          : "bg-[#FFFBEB] text-[#D97706]"
-                          }`}>
-                          {client.unclassified}
-                        </span>
-                      </td>
                       <td className="py-3 px-6 text-sm font-bold text-[#10B981]">{client.netProfit}</td>
                       <td className="py-3 px-6 text-right">
                         <button
@@ -843,13 +768,15 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
             </div>
             <div className="relative">
               <select
-                value={transactionStatusFilter}
-                onChange={(e) => setTransactionStatusFilter(e.target.value)}
+                value={transactionSourceFilter}
+                onChange={(e) => setTransactionSourceFilter(e.target.value)}
+                aria-label="Source"
                 className="appearance-none bg-white border border-slate-200 rounded-lg text-sm pl-4 pr-10 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold text-slate-800 cursor-pointer transition"
               >
-                <option value="All">All Statuses</option>
-                <option value="Reconciled">Reconciled</option>
-                <option value="Unclassified">Unclassified</option>
+                <option value="All">All sources</option>
+                <option value="Bank">Bank</option>
+                <option value="Reconciliation">Reconciliation</option>
+                <option value="Manual">Manual</option>
               </select>
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
                 <svg className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -861,7 +788,7 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
           <div className="overflow-x-auto">
             {transactions.length === 0 ? (
               <div className="p-8 text-center text-slate-400 font-medium">
-                No transactions found matching the selected status filter.
+                No transactions from this source.
               </div>
             ) : (
               <table className="w-full text-left border-collapse min-w-[900px]">
@@ -873,7 +800,7 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
                     <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Description</th>
                     <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Category</th>
                     <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Amount</th>
-                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Status</th>
+                    <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Source</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -892,13 +819,7 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
                         {tx.amount}
                       </td>
                       <td className="py-4 px-6">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold select-none ${tx.status === "Reconciled"
-                          ? "bg-[#ECFDF5] text-[#047857] border border-[#D1FAE5]"
-                          : "bg-[#FFFBEB] text-[#B45309] border border-[#FEF3C7]"
-                          }`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${tx.status === "Reconciled" ? "bg-[#10B981]" : "bg-[#F59E0B]"}`} />
-                          {tx.status}
-                        </span>
+                        <SourceBadge source={tx.source} />
                       </td>
                     </tr>
                   ))}
@@ -961,4 +882,15 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
       )}
     </div>
   );
+}
+
+/** Where a transaction came from: a bank feed, a statement reconciliation, or typed in by hand. */
+function SourceBadge({ source }: { source: string }) {
+  const tone =
+    source === "Bank"
+      ? "bg-[#EFF8FF] text-[#175CD3] border-[#D1E9FF]"
+      : source === "Reconciliation"
+        ? "bg-[#F4F3FF] text-[#5925DC] border-[#E9D7FE]"
+        : "bg-[#F9FAFB] text-[#344054] border-[#EAECF0]";
+  return <span className={`inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold border select-none ${tone}`}>{source}</span>;
 }

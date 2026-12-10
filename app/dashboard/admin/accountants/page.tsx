@@ -150,8 +150,6 @@ const MOCK_ACCOUNTANTS: AccountantData[] = [
 export default function AccountantsPage() {
   const [accountants, setAccountants] = useState<AccountantData[]>(MOCK_ACCOUNTANTS);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"All" | "Active" | "Pending setup">("All");
-  const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -243,28 +241,24 @@ export default function AccountantsPage() {
         acc.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
         acc.role.toLowerCase().includes(searchQuery.toLowerCase());
 
-      const matchesStatus = statusFilter === "All" || acc.status === statusFilter;
 
-      return matchesSearch && matchesStatus;
+      return matchesSearch;
     });
-  }, [accountants, searchQuery, statusFilter]);
+  }, [accountants, searchQuery]);
 
   // Aggregate values
   const stats = useMemo(() => {
     const total = accountants.length;
-    const active = accountants.filter((a) => a.status === "Active").length;
-    const pending = total - active;
-
-    const rates = accountants
-      .map((a) => a.reconciliationRate)
-      .filter((r): r is number => r !== null);
-    const avgRate = rates.length > 0 ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : 63;
+    const values = accountants
+      .map((a) => (typeof a.portfolioValue === "string" ? parseFloat(a.portfolioValue.replace(/[^0-9.]/g, "")) : NaN))
+      .filter((value) => Number.isFinite(value));
+    const avgPortfolio = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    const totalPortfolio = values.reduce((a, b) => a + b, 0);
 
     return {
       total,
-      active,
-      pending,
-      avgRate,
+      avgPortfolio,
+      totalPortfolio,
     };
   }, [accountants]);
 
@@ -279,48 +273,10 @@ export default function AccountantsPage() {
         <div>
           <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Accountants</h1>
           <p className="text-sm text-slate-500 mt-1">
-            {stats.total} total · {stats.active} active · {stats.pending} pending account setup
+            {stats.total} accountants in your organisation
           </p>
         </div>
         <div className="flex items-center gap-3 relative">
-          <div className="relative">
-            <button
-              onClick={() => setIsFilterDropdownOpen(!isFilterDropdownOpen)}
-              className="inline-flex items-center gap-2 px-4 py-2 border border-slate-200 bg-white rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer"
-              type="button"
-            >
-              <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3c-1.2 0-2.4 0-3.6.1C5.7 3.4 3 6.2 3 9.6v4.8c0 3.4 2.7 6.2 5.4 6.5 2.4.2 4.8.2 7.2 0 2.7-.3 5.4-3.1 5.4-6.5V9.6c0-3.4-2.7-6.2-5.4-6.5-1.2-.1-2.4-.1-3.6-.1z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 9h8M8 13h5" />
-              </svg>
-              Filter{statusFilter !== "All" ? `: ${statusFilter}` : ""}
-            </button>
-
-            {isFilterDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1.5 flex flex-col gap-0.5">
-                {[
-                  { value: "All", label: "All Statuses" },
-                  { value: "Active", label: "Active" },
-                  { value: "Pending setup", label: "Pending setup" }
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    onClick={() => {
-                      setStatusFilter(option.value as any);
-                      setIsFilterDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${statusFilter === option.value
-                      ? "bg-blue-50 text-blue-700"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                      }`}
-                    type="button"
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
 
           <ExportMenu
             filename="accountants"
@@ -329,13 +285,11 @@ export default function AccountantsPage() {
             columns={[
               { header: "Accountant", value: (a: AccountantData) => a.name },
               { header: "Email", value: (a: AccountantData) => a.email },
-              { header: "Status", value: (a: AccountantData) => a.status },
               { header: "Clients", value: (a: AccountantData) => a.clients },
               { header: "Properties", value: (a: AccountantData) => a.properties },
               { header: "Entities", value: (a: AccountantData) => a.entities },
               { header: "Transactions", value: (a: AccountantData) => a.transactions },
               { header: "Portfolio value", value: (a: AccountantData) => a.portfolioValue },
-              { header: "Reconciliation %", value: (a: AccountantData) => a.reconciliationRate },
               { header: "Last active", value: (a: AccountantData) => a.lastActive },
             ]}
           />
@@ -354,7 +308,7 @@ export default function AccountantsPage() {
           <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Total accountants</p>
           <span className="!text-[28px] font-semibold mt-1.5 block">{stats.total}</span>
           <p className="!text-[12px] text-slate-custom mt-1">
-            {stats.active} active · {stats.pending} pending
+            in your organisation
           </p>
         </div>
 
@@ -365,10 +319,10 @@ export default function AccountantsPage() {
         </div>
 
         <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] transition hover:shadow-md hover:translate-y-[-2px] duration-200">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Avg reconciliation rate</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block">{stats.avgRate}%</span>
+          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Avg portfolio value</p>
+          <span className="!text-[28px] font-semibold mt-1.5 block">{stats.avgPortfolio != null ? `$${stats.avgPortfolio.toFixed(1)}M` : "--"}</span>
           <p className="!text-[12px] text-slate-custom mt-1">
-            Org target: 80%
+            per accountant · ${stats.totalPortfolio.toFixed(1)}M in total
           </p>
         </div>
       </div>
@@ -406,13 +360,11 @@ export default function AccountantsPage() {
             <thead>
               <tr className="bg-slate-50/75 border-b border-slate-100">
                 <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Accountant</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Status</th>
                 <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-center">Clients</th>
                 <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-center">Properties</th>
                 <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-center">Entities</th>
                 <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-center">Transactions</th>
                 <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Portfolio Value</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Reconciled</th>
                 <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Last Active</th>
               </tr>
             </thead>
@@ -435,22 +387,6 @@ export default function AccountantsPage() {
                           </span>
                           <span className="text-xs text-slate-400">{acc.email}</span>
                         </div>
-                      </Link>
-                    </td>
-                    <td className="p-4">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="block h-full">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${acc.status === "Active"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-700"
-                            }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${acc.status === "Active" ? "bg-emerald-500" : "bg-amber-500"
-                              }`}
-                          />
-                          {acc.status}
-                        </span>
                       </Link>
                     </td>
                     <td className="p-4 text-center">
@@ -479,35 +415,9 @@ export default function AccountantsPage() {
                       </Link>
                     </td>
                     <td className="p-4">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="block h-full">
-                        {acc.reconciliationRate !== null ? (
-                          <div className="flex items-center gap-3 min-w-[120px]">
-                            <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${acc.reconciliationRate >= 75
-                                  ? "bg-emerald-500"
-                                  : acc.reconciliationRate >= 50
-                                    ? "bg-amber-500"
-                                    : "bg-rose-500"
-                                  }`}
-                                style={{ width: `${acc.reconciliationRate}%` }}
-                              />
-                            </div>
-                            <span className="text-xs font-bold text-slate-700 w-8 text-right">
-                              {acc.reconciliationRate}%
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 font-medium">--</span>
-                        )}
-                      </Link>
-                    </td>
-                    <td className="p-4">
                       <div className="block h-full">
                         {acc.status === "Pending setup" ? (
-                          <span className="text-xs font-bold text-slate-600 bg-slate-100 border border-slate-200 px-3 py-1 rounded inline-block">
-                            Invite sent
-                          </span>
+                          <span className="text-slate-400 font-medium">--</span>
                         ) : (
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${acc.lastActive === "Today"

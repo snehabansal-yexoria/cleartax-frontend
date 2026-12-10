@@ -48,7 +48,7 @@ export async function exportXlsx(filename: string, sheets: { name: string; colum
   download(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${filename}.xlsx`);
 }
 
-/** Header "Export ▾" button with a CSV / Excel menu, matching the admin buttons. */
+/** Header "Export" button with a CSV / Excel menu, matching the admin buttons. */
 export default function ExportMenu<T>({ filename, columns, visibleRows, allRows, label = "Export" }: Props<T>) {
   const [open, setOpen] = useState(false);
   const [onlyShown, setOnlyShown] = useState(true);
@@ -82,7 +82,17 @@ export default function ExportMenu<T>({ filename, columns, visibleRows, allRows,
         <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
         </svg>
-        {label} ▾
+        {label}
+        <svg
+          className={`w-3.5 h-3.5 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          strokeWidth="2.5"
+          aria-hidden="true"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+        </svg>
       </button>
       {open ? (
         <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1.5 flex flex-col gap-0.5">

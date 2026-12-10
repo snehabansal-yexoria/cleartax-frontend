@@ -1456,16 +1456,16 @@ export default function DashboardLayout({
                       <Link
                         href={
                           role === "super_admin"
-                            ? "/dashboard/super-admin"
+                            ? "/dashboard/super-admin/profile"
                             : role === "admin"
-                              ? "/dashboard/admin"
+                              ? "/dashboard/admin/profile"
                               : "/dashboard/client"
                         }
                         className="accountant-profile-menu-item"
                         role="menuitem"
                         onClick={() => setIsAccountMenuOpen(false)}
                       >
-                        Dashboard
+                        {role === "super_admin" || role === "admin" ? "Profile" : "Dashboard"}
                       </Link>
                     )}
                     <button
