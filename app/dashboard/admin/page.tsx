@@ -7,6 +7,7 @@ import { PortalDashboardSkeleton } from "../../components/PortalSkeletons";
 import { getSession } from "@/src/lib/session";
 import "./admin.css";
 import ExportMenu, { type ExportColumn } from "./_components/ExportMenu";
+import TransactionsOverview from "./_components/TransactionsOverview";
 import { RANGE_PRESETS, isoDay, resolveRange, type RangeId } from "../_console/components/DateRange";
 
 interface SessionWithIdToken {
@@ -472,6 +473,9 @@ export default function AdminPage() {
           </article>
 
         </section>
+
+        {/* Transactions by type, time and GST; loads Today first */}
+        <TransactionsOverview />
 
         {/* Charts & Snapshot 2-column section */}
         <section className="admin-two-col-grid">
