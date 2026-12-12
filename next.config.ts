@@ -1,17 +1,16 @@
 import type { NextConfig } from "next";
 
-// App domains: skip the marketing home page and open the login screen.
-// Other domains keep the home page as before.
-const APP_HOSTS = ["app.yexoria.com", "app.thetaxio.com"];
-
+// buddy-mode has no marketing landing page: "/" always opens the login screen,
+// on every domain.
 const nextConfig: NextConfig = {
   async redirects() {
-    return APP_HOSTS.map((host) => ({
-      source: "/",
-      has: [{ type: "host" as const, value: host }],
-      destination: "/login",
-      permanent: false,
-    }));
+    return [
+      {
+        source: "/",
+        destination: "/login",
+        permanent: false,
+      },
+    ];
   },
 };
 
