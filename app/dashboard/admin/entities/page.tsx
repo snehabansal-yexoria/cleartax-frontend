@@ -1,279 +1,243 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
+import { useState } from "react";
+import ConsoleScope from "../_components/ConsoleScope";
+import { DataTable } from "../../_console/components/DataTable";
+import { ExportMenu } from "../../_console/components/ExportMenu";
+import {
+  Badge,
+  BarList,
+  Card,
+  EmptyState,
+  FilterBar,
+  Kpi,
+  KpiGrid,
+  PageHeader,
+  SearchField,
+  SelectField,
+  type Tone,
+} from "../../_console/components/ui";
+import { formatNumber } from "../../_console/lib/format";
+import { ACCOUNTANTS, ENTITY_TYPES, money, reportData, type EntityType, type ReportEntity } from "../_lib/reportData";
 
-// ============================================================================
-// Types & Interfaces
-// ============================================================================
-
-interface EntityRow {
-  name: string;
-  type: string;
-  typeClass: string;
-  client: string;
-  accountant: string;
-  propertiesLinked: number;
-  ownership: string;
-  transactions: number;
-}
-
-// ============================================================================
-// Baseline Mock Data Matching the Image
-// ============================================================================
-
-const DEFAULT_ENTITIES: EntityRow[] = [
-  {
-    name: "Sneha Trust",
-    type: "Disc. trust",
-    typeClass: "bg-[#e0e7ff] text-[#4f46e5]",
-    client: "Sneha Bansal",
-    accountant: "Akash Sharma",
-    propertiesLinked: 4,
-    ownership: "50%",
-    transactions: 142,
-  },
-  {
-    name: "Patel SMSF",
-    type: "SMSF",
-    typeClass: "bg-[#e0f2fe] text-[#0369a1]",
-    client: "Raj Patel",
-    accountant: "Satnam Singh",
-    propertiesLinked: 3,
-    ownership: "100%",
-    transactions: 98,
-  },
-  {
-    name: "Li Chen Holdings Pty Ltd",
-    type: "Company",
-    typeClass: "bg-[#fff3e0] text-[#ef6c00]",
-    client: "Li Chen",
-    accountant: "Priya Rajan",
-    propertiesLinked: 5,
-    ownership: "75%",
-    transactions: 187,
-  },
-  {
-    name: "Williams Family Trust",
-    type: "Unit trust",
-    typeClass: "bg-[#faf5ff] text-[#6b21a8]",
-    client: "Mark Williams",
-    accountant: "Akash Sharma",
-    propertiesLinked: 2,
-    ownership: "100%",
-    transactions: 64,
-  },
-];
-
-// ============================================================================
-// Main Component
-// ============================================================================
+const TYPE_TONE: Record<EntityType, Tone> = {
+  "Discretionary trust": "purple",
+  "Unit trust": "blue",
+  SMSF: "teal",
+  "Company (Pty Ltd)": "amber",
+  Individual: "gray",
+  Partnership: "green",
+};
+const TYPE_COLOR: Record<EntityType, string> = {
+  "Discretionary trust": "#6a4fd0",
+  "Unit trust": "#2f5bd3",
+  SMSF: "#0f7b6c",
+  "Company (Pty Ltd)": "#c27a12",
+  Individual: "#8a8f9c",
+  Partnership: "#3d8a52",
+};
 
 export default function EntitiesReportPage() {
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { entities, clients } = reportData();
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState("all");
+  const [client, setClient] = useState("all");
+  const [accountant, setAccountant] = useState("all");
+  const [holdings, setHoldings] = useState<"all" | "none" | "1-2" | "3+">("all");
 
-  // Dynamic State Hooks
-  const [summary, setSummary] = useState({
-    totalEntities: "143",
-    discretionaryTrusts: "54",
-    smsfs: "28",
-    companies: "22",
-  });
-  const [entitiesList, setEntitiesList] = useState<EntityRow[]>(DEFAULT_ENTITIES);
+  const totalValue = entities.reduce((sum, e) => sum + e.value, 0);
+  const totalProperties = entities.reduce((sum, e) => sum + e.propertyIds.length, 0);
+  const avgProperties = entities.length ? totalProperties / entities.length : 0;
 
-  // Trigger Toast Notification Helper
-  const showToast = (message: string) => {
-    setToastMessage(message);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3000);
-  };
+  const byType = ENTITY_TYPES.map((t) => {
+    const list = entities.filter((e) => e.type === t);
+    return { type: t, count: list.length, value: list.reduce((sum, e) => sum + e.value, 0) };
+  })
+    .filter((row) => row.count > 0)
+    .sort((a, b) => b.count - a.count);
 
+  const mostProperties = [...entities].filter((e) => e.propertyIds.length > 0).sort((a, b) => b.propertyIds.length - a.propertyIds.length || b.value - a.value);
 
+  const visible = (() => {
+    const needle = query.trim().toLowerCase();
+    return entities.filter((e) => {
+      if (type !== "all" && e.type !== type) return false;
+      if (client !== "all" && e.clientId !== client) return false;
+      if (accountant !== "all" && e.accountant !== accountant) return false;
+      const n = e.propertyIds.length;
+      if (holdings === "none" && n !== 0) return false;
+      if (holdings === "1-2" && (n < 1 || n > 2)) return false;
+      if (holdings === "3+" && n < 3) return false;
+      if (needle && !`${e.name} ${e.client}`.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  })();
 
-  // CSV Export Trigger
-  const handleExportCSV = () => {
-    showToast("Generating entities report spreadsheet...");
-
-    setTimeout(() => {
-      const csvRows = [
-        ["Yexoria - Entities Report Summary", "Period: FY 2025-26"],
-        ["Total Entities", summary.totalEntities],
-        ["Discretionary Trusts", summary.discretionaryTrusts],
-        ["SMSFs", summary.smsfs],
-        ["Companies (Pty Ltd)", summary.companies],
-        [],
-        ["ENTITIES TABLE"],
-        ["Entity Name", "Type", "Client", "Accountant", "Properties Linked", "Ownership %", "Transactions"],
-        ...entitiesList.map((item) => [
-          item.name,
-          item.type,
-          item.client,
-          item.accountant,
-          item.propertiesLinked,
-          item.ownership,
-          item.transactions,
-        ]),
-      ];
-
-      const csvContent =
-        "data:text/csv;charset=utf-8," +
-        csvRows.map((e) => e.map((val) => `"${val}"`).join(",")).join("\n");
-
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", "Yexoria_Entities_Report_FY25-26.csv");
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      showToast("Spreadsheet downloaded successfully!");
-    }, 1000);
-  };
+  const filtersOn = query || type !== "all" || client !== "all" || accountant !== "all" || holdings !== "all";
 
   return (
-    <div className="w-full max-w-[1280px] mx-auto px-6 py-6 transition-all duration-300 ease-in-out">
+    <ConsoleScope>
+      <PageHeader
+        title="Entities"
+        subtitle={`${formatNumber(entities.length)} entities across ${formatNumber(clients.length)} clients`}
+        actions={
+          <ExportMenu<ReportEntity>
+            build={() => ({
+              title: "Entities",
+              filename: "entities",
+              columns: [
+                { header: "Entity", value: (e) => e.name },
+                { header: "Type", value: (e) => e.type },
+                { header: "Client", value: (e) => e.client },
+                { header: "Accountant", value: (e) => e.accountant },
+                { header: "Properties", value: (e) => e.propertyIds.length },
+                { header: "Portfolio value", value: (e) => e.value },
+                { header: "Transactions", value: (e) => e.transactions },
+              ],
+              rows: visible,
+            })}
+          />
+        }
+      />
 
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#0f172a] text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 animate-fadeIn">
-          <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-          </svg>
-          <span>{toastMessage}</span>
-        </div>
-      )}
+      <KpiGrid>
+        <Kpi label="Total entities" value={formatNumber(entities.length)} hint={`${byType.length} entity types`} />
+        <Kpi label="Total portfolio value" value={money(totalValue)} hint={`held through ${formatNumber(totalProperties)} properties`} />
+        <Kpi
+          label="Avg properties per entity"
+          value={avgProperties.toFixed(1)}
+          hint={`${formatNumber(entities.filter((e) => e.propertyIds.length === 0).length)} entities hold none`}
+        />
+      </KpiGrid>
 
-      {/* Section Header with Actions */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 select-none">
-        <div>
-          <h2 className="text-[20px] text-[#0f172a] tracking-tight mb-0.5 font-medium">Entity report</h2>
-          <p className="text-[12.5px] text-[#64748b] font-normal leading-normal">
-            {summary.totalEntities} entities across 84 clients
-          </p>
-        </div>
+      <div className="cpc-grid-2">
+        <Card title="Entities by type" meta="Number of entities and the value they hold">
+          <BarList
+            labelWidth="10em"
+            rows={byType.map((row) => ({
+              key: row.type,
+              label: row.type,
+              value: row.count,
+              color: TYPE_COLOR[row.type],
+              display: (
+                <>
+                  <strong>{row.count}</strong> <span>· {money(row.value)}</span>
+                </>
+              ),
+            }))}
+          />
+        </Card>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-2 h-9 px-4 bg-white border border-slate-200 rounded-lg text-[13px] font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer select-none"
+        <Card title="Most properties by entity" meta="Highest first">
+          <BarList
+            labelWidth="12em"
+            limit={6}
+            rows={mostProperties.map((e) => ({
+              key: e.id,
+              label: e.name,
+              value: e.propertyIds.length,
+              color: TYPE_COLOR[e.type],
+              display: (
+                <>
+                  <strong>{e.propertyIds.length}</strong> <span>· {money(e.value)}</span>
+                </>
+              ),
+            }))}
+          />
+        </Card>
+      </div>
+
+      <Card flush title="All entities" meta={`${formatNumber(visible.length)} of ${formatNumber(entities.length)} shown`}>
+        <FilterBar flat
+            end={
+              filtersOn ? (
+                <button
+                  type="button"
+                  className="cpc-btn cpc-btn-sm"
+                  onClick={() => {
+                    setQuery("");
+                    setType("all");
+                    setClient("all");
+                    setAccountant("all");
+                    setHoldings("all");
+                  }}
+                >
+                  Clear filters
+                </button>
+              ) : null
+            }
           >
-            <svg className="w-4 h-4 stroke-[2]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            <span>Export</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Summary Metrics Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6 select-none">
-
-        {/* Card 1: Total Entities */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#64748b] tracking-wider uppercase block mb-3">Total entities</span>
-            <h3 className="text-[34px] font-medium text-[#0f172a] leading-none mb-2 tracking-tight">{summary.totalEntities}</h3>
-          </div>
-          <div className="h-4" />
-        </div>
-
-        {/* Card 2: Discretionary trusts */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#64748b] tracking-wider uppercase block mb-3">Discretionary trusts</span>
-            <h3 className="text-[34px] font-medium text-[#0f172a] leading-none mb-2 tracking-tight">{summary.discretionaryTrusts}</h3>
-          </div>
-          <div className="h-4" />
-        </div>
-
-        {/* Card 3: SMSFs */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#64748b] tracking-wider uppercase block mb-3">SMSFs</span>
-            <h3 className="text-[34px] font-medium text-[#0f172a] leading-none mb-2 tracking-tight">{summary.smsfs}</h3>
-          </div>
-          <div className="h-4" />
-        </div>
-
-        {/* Card 4: Companies (Pty Ltd) */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#64748b] tracking-wider uppercase block mb-3">Companies (Pty Ltd)</span>
-            <h3 className="text-[34px] font-medium text-[#0f172a] leading-none mb-2 tracking-tight">{summary.companies}</h3>
-          </div>
-          <div className="h-4" />
-        </div>
-
-      </div>
-
-      {/* Entities Table Container */}
-      <div className="w-full">
-        {/* Table Card */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#eaecf0] bg-white select-none">
-                  <th className="py-4 px-6 text-[10.5px] font-semibold text-[#64748b] tracking-wider uppercase">ENTITY NAME</th>
-                  <th className="py-4 px-6 text-[10.5px] font-semibold text-[#64748b] tracking-wider uppercase">TYPE</th>
-                  <th className="py-4 px-6 text-[10.5px] font-semibold text-[#64748b] tracking-wider uppercase">CLIENT</th>
-                  <th className="py-4 px-6 text-[10.5px] font-semibold text-[#64748b] tracking-wider uppercase">ACCOUNTANT</th>
-                  <th className="py-4 px-6 text-[10.5px] font-semibold text-[#64748b] tracking-wider uppercase">PROPERTIES LINKED</th>
-                  <th className="py-4 px-6 text-[10.5px] font-semibold text-[#64748b] tracking-wider uppercase">OWNERSHIP %</th>
-                  <th className="py-4 px-6 text-[10.5px] font-semibold text-[#64748b] tracking-wider uppercase">TRANSACTIONS</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#f1f5f9]">
-                {entitiesList.map((item, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/50 transition">
-
-                    {/* Entity Name cell */}
-                    <td className="py-3.5 px-6 text-[13.5px] font-medium text-[#0f172a] whitespace-nowrap">
-                      {item.name}
-                    </td>
-
-                    {/* Type badge cell */}
-                    <td className="py-3.5 px-6 whitespace-nowrap select-none">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${item.typeClass}`}>
-                        {item.type}
-                      </span>
-                    </td>
-
-                    {/* Client cell */}
-                    <td className="py-3.5 px-6 text-[13px] text-[#475569] whitespace-nowrap">
-                      {item.client}
-                    </td>
-
-                    {/* Accountant cell */}
-                    <td className="py-3.5 px-6 text-[13px] text-[#475569] whitespace-nowrap">
-                      {item.accountant}
-                    </td>
-
-                    {/* Properties Linked cell */}
-                    <td className="py-3.5 px-6 text-[13px] text-[#475569] font-normal whitespace-nowrap">
-                      {item.propertiesLinked}
-                    </td>
-
-                    {/* Ownership % cell */}
-                    <td className="py-3.5 px-6 text-[13px] text-[#0f172a] font-semibold whitespace-nowrap">
-                      {item.ownership}
-                    </td>
-
-                    {/* Transactions count cell */}
-                    <td className="py-3.5 px-6 text-[13px] text-[#475569] font-normal whitespace-nowrap">
-                      {item.transactions}
-                    </td>
-
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-    </div>
+            <SearchField id="en-q" value={query} onChange={setQuery} placeholder="Entity or client" />
+            <SelectField
+              id="en-type"
+              label="Type"
+              value={type}
+              onChange={setType}
+              options={[{ value: "all", label: "All types" }, ...ENTITY_TYPES.map((value) => ({ value, label: value }))]}
+            />
+            <SelectField
+              id="en-client"
+              label="Client"
+              value={client}
+              onChange={setClient}
+              options={[{ value: "all", label: "All clients" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]}
+            />
+            <SelectField
+              id="en-acc"
+              label="Accountant"
+              value={accountant}
+              onChange={setAccountant}
+              options={[{ value: "all", label: "All accountants" }, ...ACCOUNTANTS.map((value) => ({ value, label: value }))]}
+            />
+            <SelectField
+              id="en-props"
+              label="Properties"
+              value={holdings}
+              onChange={setHoldings}
+              options={[
+                { value: "all", label: "Any" },
+                { value: "none", label: "None" },
+                { value: "1-2", label: "1–2" },
+                { value: "3+", label: "3 or more" },
+              ]}
+            />
+          </FilterBar>
+        <DataTable<ReportEntity>
+          caption="All entities"
+          rows={visible}
+          rowKey={(e) => e.id}
+          pageSize={10}
+          initialSort={{ id: "value", direction: "desc" }}
+          empty={<EmptyState title="No entities match these filters" />}
+          columns={[
+            { id: "name", header: "Entity", cell: (e) => <span className="cpc-strong">{e.name}</span>, sortValue: (e) => e.name },
+            { id: "type", header: "Type", cell: (e) => <Badge tone={TYPE_TONE[e.type]}>{e.type}</Badge>, sortValue: (e) => e.type },
+            { id: "client", header: "Client", cell: (e) => e.client, sortValue: (e) => e.client },
+            { id: "acc", header: "Accountant", cell: (e) => <span className="cpc-muted">{e.accountant}</span>, sortValue: (e) => e.accountant },
+            {
+              id: "props",
+              header: "Properties",
+              align: "right",
+              cell: (e) => <span className="cpc-num">{e.propertyIds.length}</span>,
+              sortValue: (e) => e.propertyIds.length,
+            },
+            {
+              id: "txns",
+              header: "Transactions",
+              align: "right",
+              cell: (e) => <span className="cpc-num">{formatNumber(e.transactions)}</span>,
+              sortValue: (e) => e.transactions,
+            },
+            {
+              id: "value",
+              header: "Portfolio value",
+              align: "right",
+              cell: (e) => <span className="cpc-num cpc-strong">{money(e.value)}</span>,
+              sortValue: (e) => e.value,
+            },
+          ]}
+        />
+      </Card>
+    </ConsoleScope>
   );
 }

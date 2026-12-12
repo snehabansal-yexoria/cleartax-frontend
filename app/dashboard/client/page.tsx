@@ -44,6 +44,7 @@ import {
   announceDropdownOpen,
   isDropdownRegistryEvent,
 } from "@/src/lib/dropdownRegistry";
+import { formatDateAU } from "@/src/lib/dates";
 
 function titleCase(value: string) {
   if (!value) return "";
@@ -55,16 +56,7 @@ function titleCase(value: string) {
 
 function formatDate(dateString: string) {
   if (!dateString) return "";
-  try {
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  } catch (e) {
-    return "";
-  }
+  return formatDateAU(dateString, "");
 }
 
 /**
@@ -675,7 +667,7 @@ export default function ClientPage() {
   };
 
   const day = new Date().getDate();
-  const monthName = new Date().toLocaleDateString("en-US", { month: "long" });
+  const monthName = new Date().toLocaleDateString("en-AU", { month: "long" });
   const ordinalDate = `${getOrdinalNum(day)} of ${monthName}`;
 
 
@@ -691,7 +683,14 @@ export default function ClientPage() {
           {/* Header */}
           <div className="m-db-header">
             <div className="m-db-profile-section">
-              <div className="m-db-logo-box" />
+              <div className="m-db-logo-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <rect x="5" y="5" width="6" height="6" rx="1.2" />
+                  <rect x="13" y="5" width="6" height="6" rx="1.2" />
+                  <rect x="5" y="13" width="6" height="6" rx="1.2" />
+                  <rect x="13" y="13" width="6" height="6" rx="1.2" />
+                </svg>
+              </div>
               <div className="m-db-profile-info">
                 <p className="m-db-kicker">Good morning</p>
                 <h2 className="m-db-name">{userName}</h2>

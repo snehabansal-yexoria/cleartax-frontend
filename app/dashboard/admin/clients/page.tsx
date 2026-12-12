@@ -4,7 +4,9 @@ import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { getSession } from "@/src/lib/session";
 import ExportMenu from "../_components/ExportMenu";
+import Pagination, { usePagination } from "../_components/Pagination";
 import { PortalDashboardSkeleton } from "../../../components/PortalSkeletons";
+import { displayDateAU } from "@/src/lib/dates";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -242,7 +244,9 @@ export default function ClientsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | "Registered" | "Pending">("All");
   const [activeTab, setActiveTab] = useState<"all" | "pending">("all");
-  const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
+  const [accountantFilter, setAccountantFilter] = useState("All");
+  const [propertiesFilter, setPropertiesFilter] = useState<"All" | "1-2" | "3-4" | "5+">("All");
+  const [portfolioFilter, setPortfolioFilter] = useState<"All" | "lt2" | "2to5" | "gt5">("All");
   const [isLoading, setIsLoading] = useState(true);
 
   // Drawer details state
@@ -394,7 +398,24 @@ export default function ClientsPage() {
         return false;
       }
 
-      // 3. Search query filtering
+      // 3. Accountant, properties and portfolio value
+      if (accountantFilter !== "All" && client.accountant !== accountantFilter) return false;
+      const props = typeof client.properties === "number" ? client.properties : null;
+      if (propertiesFilter !== "All") {
+        if (props == null) return false;
+        if (propertiesFilter === "1-2" && props > 2) return false;
+        if (propertiesFilter === "3-4" && (props < 3 || props > 4)) return false;
+        if (propertiesFilter === "5+" && props < 5) return false;
+      }
+      if (portfolioFilter !== "All") {
+        const value = parseFloat(String(client.portfolioValue).replace(/[^0-9.]/g, ""));
+        if (!Number.isFinite(value)) return false;
+        if (portfolioFilter === "lt2" && value >= 2) return false;
+        if (portfolioFilter === "2to5" && (value < 2 || value > 5)) return false;
+        if (portfolioFilter === "gt5" && value <= 5) return false;
+      }
+
+      // 4. Search query filtering
       const query = searchQuery.trim().toLowerCase();
       if (query !== "") {
         const matchesName = client.name.toLowerCase().includes(query);
@@ -405,7 +426,14 @@ export default function ClientsPage() {
 
       return true;
     });
-  }, [clients, activeTab, statusFilter, searchQuery]);
+  }, [clients, activeTab, statusFilter, searchQuery, accountantFilter, propertiesFilter, portfolioFilter]);
+
+  const accountantOptions = useMemo(
+    () => [...new Set(clients.map((c) => c.accountant).filter((name) => name && name !== "—"))].sort(),
+    [clients],
+  );
+  const activeFilterCount = [statusFilter !== "All", accountantFilter !== "All", propertiesFilter !== "All", portfolioFilter !== "All"].filter(Boolean).length;
+  const pager = usePagination(filteredClients, 10, `${activeTab}|${statusFilter}|${searchQuery}|${accountantFilter}|${propertiesFilter}|${portfolioFilter}`);
 
   // Count tab metrics dynamically
   const pendingTabCount = useMemo(() => {
@@ -444,44 +472,6 @@ export default function ClientsPage() {
           </p>
         </div>
         <div className="flex items-center gap-3 relative">
-          <div className="relative">
-            <button
-              onClick={() => setIsFilterDropdownOpen(!isFilterDropdownOpen)}
-              className="inline-flex items-center gap-2 px-4 py-2 border border-slate-200 bg-white rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer"
-              type="button"
-            >
-              <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3c-1.2 0-2.4 0-3.6.1C5.7 3.4 3 6.2 3 9.6v4.8c0 3.4 2.7 6.2 5.4 6.5 2.4.2 4.8.2 7.2 0 2.7-.3 5.4-3.1 5.4-6.5V9.6c0-3.4-2.7-6.2-5.4-6.5-1.2-.1-2.4-.1-3.6-.1z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 9h8M8 13h5" />
-              </svg>
-              Filter{statusFilter !== "All" ? `: ${statusFilter}` : ""}
-            </button>
-
-            {isFilterDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1.5 flex flex-col gap-0.5">
-                {[
-                  { value: "All", label: "All Statuses" },
-                  { value: "Registered", label: "Registered" },
-                  { value: "Pending", label: "Pending" }
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    onClick={() => {
-                      setStatusFilter(option.value as any);
-                      setIsFilterDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${statusFilter === option.value
-                      ? "bg-blue-50 text-blue-700"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                      }`}
-                    type="button"
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
 
           <ExportMenu
             filename="clients"
@@ -496,11 +486,10 @@ export default function ClientsPage() {
               { header: "Entities", value: (c: ClientData) => c.entities },
               { header: "Transactions", value: (c: ClientData) => c.transactions },
               { header: "Portfolio value", value: (c: ClientData) => c.portfolioValue },
-              { header: "Unclassified", value: (c: ClientData) => c.unclassified },
               { header: "Documents", value: (c: ClientData) => c.documents },
             ]}
           />
-          <Link href="/dashboard/admin/invite?role=client" className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-semibold text-white transition shadow-sm">
+          <Link href="/dashboard/admin/invite?role=client" className="inline-flex items-center gap-2 h-10 px-4 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-semibold text-white transition shadow-sm">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5">
               <path strokeLinecap="round" strokeLinejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
             </svg>
@@ -590,6 +579,69 @@ export default function ClientsPage() {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-end gap-4 px-6 py-4 border-b border-slate-100 bg-slate-50/50">
+          {[
+            {
+              id: "f-status",
+              label: "Status",
+              value: statusFilter,
+              set: (v: string) => setStatusFilter(v as typeof statusFilter),
+              options: [["All", "All statuses"], ["Registered", "Registered"], ["Pending", "Pending"]],
+            },
+            {
+              id: "f-accountant",
+              label: "Accountant",
+              value: accountantFilter,
+              set: setAccountantFilter,
+              options: [["All", "All accountants"], ...accountantOptions.map((name) => [name, name])],
+            },
+            {
+              id: "f-props",
+              label: "Properties",
+              value: propertiesFilter,
+              set: (v: string) => setPropertiesFilter(v as typeof propertiesFilter),
+              options: [["All", "Any number"], ["1-2", "1–2"], ["3-4", "3–4"], ["5+", "5 or more"]],
+            },
+            {
+              id: "f-portfolio",
+              label: "Portfolio value",
+              value: portfolioFilter,
+              set: (v: string) => setPortfolioFilter(v as typeof portfolioFilter),
+              options: [["All", "Any value"], ["lt2", "Under $2M"], ["2to5", "$2M – $5M"], ["gt5", "Over $5M"]],
+            },
+          ].map((field) => (
+            <label key={field.id} htmlFor={field.id} className="flex flex-col gap-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              {field.label}
+              <select
+                id={field.id}
+                value={field.value}
+                onChange={(e) => field.set(e.target.value)}
+                className="h-10 min-w-[170px] border border-slate-200 rounded-lg px-3 text-[13px] font-semibold normal-case tracking-normal text-slate-700 bg-white focus:outline-none focus:border-blue-500 cursor-pointer"
+              >
+                {field.options.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {activeFilterCount ? (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("All");
+                setAccountantFilter("All");
+                setPropertiesFilter("All");
+                setPortfolioFilter("All");
+              }}
+              className="h-9 px-3 text-[13px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+            >
+              Clear filters
+            </button>
+          ) : null}
+        </div>
+
         {/* Responsive Table */}
         <div className="w-full overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -602,7 +654,6 @@ export default function ClientsPage() {
                 <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center font-sans">Entities</th>
                 <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center font-sans">Transactions</th>
                 <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-right font-sans">Portfolio Value</th>
-                <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center font-sans">Unclassified</th>
                 <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center font-sans">Documents</th>
                 <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider w-[120px] font-sans"></th>
               </tr>
@@ -610,12 +661,12 @@ export default function ClientsPage() {
             <tbody className="divide-y divide-slate-100">
               {filteredClients.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-8 text-center text-sm font-medium text-slate-400 font-sans">
-                    No clients found matching the search.
+                  <td colSpan={9} className="py-8 text-center text-sm font-medium text-slate-400 font-sans">
+                    No clients match these filters.
                   </td>
                 </tr>
               ) : (
-                filteredClients.map((client) => (
+                pager.visible.map((client) => (
                   <tr
                     key={client.id}
                     className="hover:bg-slate-50/80 transition-colors duration-150 group cursor-pointer"
@@ -662,34 +713,19 @@ export default function ClientsPage() {
                     <td className="py-3 px-6 text-center text-sm font-semibold text-slate-700 font-sans">{client.entities}</td>
                     <td className="py-3 px-6 text-center text-sm font-semibold text-slate-700 font-sans">{client.transactions}</td>
                     <td className="py-3 px-6 text-right text-sm font-bold text-slate-900 font-sans">{client.portfolioValue}</td>
-                    <td className="py-3 px-6 text-center">
-                      {client.status === "Pending" ? (
-                        <span className="text-slate-400 font-sans">—</span>
-                      ) : (
-                        <span className={`inline-flex items-center justify-center w-7 h-5 rounded font-bold text-xs font-sans ${
-                          (client.unclassified as number) > 15
-                            ? "bg-rose-50 text-rose-600 border border-rose-100"
-                            : (client.unclassified as number) > 0
-                              ? "bg-amber-50 text-amber-600 border border-amber-100"
-                              : "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                        }`}>
-                          {client.unclassified}
-                        </span>
-                      )}
-                    </td>
                     <td className="py-3 px-6 text-center text-sm font-semibold text-slate-500 font-sans">{client.documents}</td>
                     <td className="py-3 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                       {client.status === "Pending" ? (
                         <button
                           onClick={() => triggerToast(`Invitation link resent to ${client.email}`)}
-                          className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer font-sans"
+                          className="h-8 px-3 whitespace-nowrap border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer font-sans"
                         >
                           Resend invite
                         </button>
                       ) : (
                         <button
                           onClick={() => handleClientClick(client)}
-                          className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-bold text-slate-800 transition cursor-pointer font-sans"
+                          className="h-8 px-3 whitespace-nowrap bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-bold text-slate-800 transition cursor-pointer font-sans"
                         >
                           View
                         </button>
@@ -701,6 +737,7 @@ export default function ClientsPage() {
             </tbody>
           </table>
         </div>
+        <Pagination state={pager} noun="clients" />
       </div>
 
       {/* Slide-out details drawer */}
@@ -848,7 +885,7 @@ export default function ClientsPage() {
                             { date: "08 Jun 2026", desc: "Council rates Q4", cat: "Rates & Taxes", amt: "-$840.00", pos: false }
                           ].map((tx, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/50">
-                              <td className="py-2.5 px-4 font-medium text-slate-400 font-sans">{tx.date}</td>
+                              <td className="py-2.5 px-4 font-medium text-slate-400 font-sans">{displayDateAU(tx.date)}</td>
                               <td className="py-2.5 px-4 font-semibold text-slate-800 font-sans">{tx.desc}</td>
                               <td className="py-2.5 px-4 font-sans"><span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">{tx.cat}</span></td>
                               <td className={`py-2.5 px-4 text-right font-bold font-sans ${tx.pos ? "text-emerald-600" : "text-slate-800"}`}>{tx.amt}</td>

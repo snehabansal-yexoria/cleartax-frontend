@@ -13,6 +13,7 @@ import {
   useTransition,
 } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { countPdfPages } from "@/app/components/StatementUploadProgress";
 import type {
   CoreProperty,
   CoreTransactionCategory,
@@ -30,7 +31,7 @@ import {
   TRANSACTION_TYPE_ENTRY_OPTIONS,
   CONTRA_BASE_TYPE,
   allowsContraFlag,
-  contraDirectionOfBankLine,
+  contraDirectionOfBankLine, balanceSheetDirectionOfBankLine,
   allowsAssetPurchase,
   allowsBusinessExtras,
   allowsPersonalPortion,
@@ -57,6 +58,10 @@ import AssetBuilder, {
   isAssetEligibleCategory,
   type AssetDraft,
 } from "@/app/components/AssetBuilder";
+import { displayDateAU, formatDateAU } from "@/src/lib/dates";
+import { formatAmountAU } from "@/src/lib/currency";
+import { useRegularPaymentAuto } from "@/src/lib/useRegularPaymentAuto";
+import { REGULAR_FREQUENCIES, nextDueDate, regularBillFrequency, type RegularFrequency } from "@/src/lib/regularPayments";
 
 // ── Auth helpers ──────────────────────────────────────────────────────────────
 
@@ -165,18 +170,41 @@ function getLocalDateString() {
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
+function normalizeDescription(v: string | null | undefined): string {
+  return (v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+// Possible duplicates of a bank line: an existing transaction with the SAME
+// date, amount and description. Amount alone (or amount + category) is not
+// enough — recurring rent, interest, rates and fees repeat the amount every
+// period, and matching on it hid every later instalment behind the first one.
+// A transaction already confirmed against some bank line is never offered
+// again, so one transaction cannot shadow many rows. Candidates are a warning
+// only: the row stays categorisable and the user decides.
 function computeCandidateMatches(
   combined: CombinedRow[],
   entityTxs: CoreTransactionListItem[],
+  matches: Map<MatchKey, ReconciliationMatch>,
 ): Map<MatchKey, CoreTransactionListItem[]> {
+  const taken = new Set<string>();
+  for (const m of matches.values()) {
+    if (m.status === "confirmed" && m.transactionId) taken.add(m.transactionId);
+  }
   const map = new Map<MatchKey, CoreTransactionListItem[]>();
   for (const { reconId, bankTxIndex, row } of combined) {
     const amount = row.debit ?? row.credit;
     if (amount == null) continue;
-    const type = row.debit != null ? "expense" : "revenue";
+    const date = (row.date ?? "").slice(0, 10);
+    const descs = new Set(
+      [normalizeDescription(row.payee), normalizeDescription(row.description)].filter(Boolean),
+    );
+    if (!date || descs.size === 0) continue;
     const hits = entityTxs.filter(
       (t) =>
-        t.type === type && Math.abs(Math.abs(t.grossAmount) - amount) <= 0.02,
+        !taken.has(t.id) &&
+        (t.invoiceDate ?? "").slice(0, 10) === date &&
+        Math.abs(Math.abs(t.grossAmount) - amount) <= 0.005 &&
+        descs.has(normalizeDescription(t.description)),
     );
     if (hits.length) map.set(mkey(reconId, bankTxIndex), hits);
   }
@@ -221,7 +249,7 @@ function statementLabelFor(rec: ReconciliationDetail): string {
   if (rec.createdAt) {
     const d = new Date(rec.createdAt);
     if (!Number.isNaN(d.getTime())) {
-      return `Statement · ${d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`;
+      return `Statement · ${formatDateAU(d)}`;
     }
   }
   return "Statement";
@@ -278,8 +306,9 @@ function normalizeStreamedDetail(raw: Record<string, unknown>): ReconciliationDe
         from: String((accountRaw.statement_period as Record<string, unknown>)?.from ?? ""),
         to: String((accountRaw.statement_period as Record<string, unknown>)?.to ?? ""),
       },
-      openingBalance: Number(accountRaw.opening_balance ?? accountRaw.openingBalance ?? 0),
-      closingBalance: Number(accountRaw.closing_balance ?? accountRaw.closingBalance ?? 0),
+      // Printed on the statement or absent; never derived (see backend).
+      openingBalance: optionalNumber(accountRaw.opening_balance ?? accountRaw.openingBalance),
+      closingBalance: optionalNumber(accountRaw.closing_balance ?? accountRaw.closingBalance),
     } : null,
     transactions: txRaw.map((t) => ({
       date: String(t.date ?? ""),
@@ -403,6 +432,12 @@ function ReconCompleteToast({
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
+function optionalNumber(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 export default function AccountantReconciliationSessionPage() {
   const params = useParams<{ clientId: string; entityId: string; sessionId: string }>();
   const searchParams = useSearchParams();
@@ -426,6 +461,10 @@ export default function AccountantReconciliationSessionPage() {
   // Upload flow
   const [uploadStage, setUploadStage] = useState<UploadStage>({ type: "idle" });
   const fileRef = useRef<HTMLInputElement>(null);
+  // Loader-only state (file name, page estimate, timer start)
+  const [loaderFileName, setLoaderFileName] = useState("");
+  const [loaderPages, setLoaderPages] = useState(0);
+  const [loaderStartedAt, setLoaderStartedAt] = useState<number | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -547,6 +586,13 @@ export default function AccountantReconciliationSessionPage() {
   // across a set of differently-sized bank lines is meaningless, and on any
   // line smaller than the amount it would clamp the business side to zero and
   // break the invariant that the two children sum to their parent.
+  // Regular payment for every line in the bulk categorise. One frequency and
+  // alert name; each line's due date counts from its own date.
+  const [bulkIsRegular, setBulkIsRegular] = useState(false);
+  const [bulkRegularAuto, setBulkRegularAuto] = useState(false);
+  const [bulkFrequency, setBulkFrequency] = useState<RegularFrequency>("monthly");
+  const [bulkAlertName, setBulkAlertName] = useState("");
+  const [bulkAlertEdited, setBulkAlertEdited] = useState(false);
   const [bulkIsPersonal, setBulkIsPersonal] = useState(false);
   const [bulkPersonalPercentage, setBulkPersonalPercentage] = useState("");
   const [bulkSaving, setBulkSaving] = useState(false);
@@ -572,6 +618,17 @@ export default function AccountantReconciliationSessionPage() {
   const balanceSheetAccounts = useBalanceSheetAccounts(
     categorizeType === "balance_sheet" || bulkType === "balance_sheet",
   );
+  // The direction a balance-sheet line moves its account comes from the bank
+  // line: without it the ledger read every line as an increase, so a loan
+  // repayment grew the loan.
+  const balanceSheetDirectionMeta = (
+    line: { debit?: number | null },
+    accountId: string | number | null | undefined,
+  ): Record<string, unknown> => {
+    const account = balanceSheetAccounts.find((a) => String(a.id) === String(accountId ?? ""));
+    const dir = balanceSheetDirectionOfBankLine(line, account?.normalBalance);
+    return dir ? { balance_sheet_direction: dir } : {};
+  };
   const categorizeAccountOptions = categorizeType === "balance_sheet"
     ? balanceSheetAccountOptions(
         balanceSheetAccounts,
@@ -1090,11 +1147,63 @@ export default function AccountantReconciliationSessionPage() {
     }
   }, [categorizeType, categorizePropertyId, properties]);
 
+  // The open line's date: what a regular payment's next due date counts from.
+  const categorizeLineDate = useMemo(() => {
+    if (categorizeKey === null) return "";
+    const [reconId, idxStr] = categorizeKey.split(":");
+    return reconCache.get(reconId)?.transactions[Number(idxStr)]?.date ?? "";
+  }, [categorizeKey, reconCache]);
+  const categorizeCategoryName = categorizeCategories.find((c) => c.id === categorizeCategoryId)?.name ?? "";
+  const categorizeRegular = useRegularPaymentAuto({
+    type: categorizeType,
+    categoryName: categorizeCategoryName,
+    invoiceDate: categorizeLineDate,
+    isRegular: categorizeIsRegularPayment,
+    setIsRegular: setCategorizeIsRegularPayment,
+    dueDate: categorizeDueDate,
+    setDueDate: setCategorizeDueDate,
+  });
+
+  // Bulk categorise: a regular-bill category switches the regular payment on
+  // (and back off if the category changes and the user didn't touch it).
+  const bulkCategoryName = bulkCategories.find((c) => c.id === bulkCategoryId)?.name ?? "";
+  const bulkBillFrequency = regularBillFrequency(bulkType, bulkCategoryName);
+  useEffect(() => {
+    if (!bulkOpen) return;
+    if (bulkBillFrequency) {
+      setBulkIsRegular(true);
+      setBulkFrequency(bulkBillFrequency);
+      setBulkRegularAuto(true);
+    } else {
+      setBulkRegularAuto((wasAuto) => {
+        if (wasAuto) setBulkIsRegular(false);
+        return false;
+      });
+    }
+  }, [bulkOpen, bulkBillFrequency]);
+  useEffect(() => {
+    if (bulkAlertEdited) return;
+    const sub = bulkSubcategories.find((s) => s.id === bulkSubcategoryId)?.name ?? "";
+    const label = sub && sub.toLowerCase() !== "general" ? sub : bulkCategoryName || sub;
+    const prop = properties.find((p) => p.id === bulkPropertyId)?.name ?? "";
+    setBulkAlertName([label, prop].filter(Boolean).join(" - "));
+  }, [bulkAlertEdited, bulkSubcategories, bulkSubcategoryId, bulkCategoryName, bulkPropertyId, properties]);
+  const bulkDueExample = (() => {
+    const first = selectedEligibleRows[0]?.row.date ?? "";
+    const due = first ? nextDueDate(first, bulkFrequency) : "";
+    const every = bulkFrequency === "annually" ? "yearly" : bulkFrequency;
+    return first && due
+      ? `Each line's next ${every} date after its own date, e.g. ${formatDateAU(first)} → ${formatDateAU(due)}.`
+      : `Each line's next ${every} date after its own date.`;
+  })();
+
   // Auto-populate Alert Name based on subcategory and property
   useEffect(() => {
     if (categorizeUserEditedAlertName) return;
     const subcat = categorizeSubcategories.find((s) => s.id === categorizeSubcategoryId);
-    const subcatName = subcat ? subcat.name : "";
+    // "General" says nothing; name the alert after the category instead.
+    const subcatName =
+      subcat && subcat.name.toLowerCase() !== "general" ? subcat.name : categorizeCategoryName || (subcat?.name ?? "");
     const prop = properties.find((p) => p.id === categorizePropertyId);
     const propName = prop ? prop.name : "";
     if (subcatName && propName) {
@@ -1106,7 +1215,7 @@ export default function AccountantReconciliationSessionPage() {
     } else {
       setCategorizeAlertName("");
     }
-  }, [categorizeSubcategoryId, categorizePropertyId, categorizeSubcategories, properties, categorizeUserEditedAlertName]);
+  }, [categorizeSubcategoryId, categorizePropertyId, categorizeSubcategories, properties, categorizeUserEditedAlertName, categorizeCategoryName]);
 
   // Private-use split of a business expense. A wholly personal transaction is
   // type === "personal" and carries no split, so categorizeIsPersonal is false.
@@ -1397,6 +1506,10 @@ export default function AccountantReconciliationSessionPage() {
         return;
       }
       const token = getToken();
+      setLoaderFileName(file.name);
+      setLoaderPages(0);
+      setLoaderStartedAt(null);
+      void countPdfPages(file).then(setLoaderPages);
       try {
         setUploadStage({ type: "uploading", progress: 10 });
         const presignRes = await fetch(
@@ -1430,6 +1543,7 @@ export default function AccountantReconciliationSessionPage() {
           localStorage.setItem("cleartax_recon_pending", JSON.stringify(stored));
         } catch { /* ignore */ }
 
+        setLoaderStartedAt(Date.now());
         setUploadStage({ type: "streaming", stage: "downloading", pagesDone: 0, pagesTotal: 0, txSoFar: 0 });
         connectSSE(jobId, reconciliationId ?? "");
       } catch (err) {
@@ -1544,9 +1658,7 @@ export default function AccountantReconciliationSessionPage() {
       }
       if (!categorizeSplitMatches) {
         setCategorizeError(
-          `Split amounts must total ${grossAmount.toFixed(
-            2,
-          )} (currently ${categorizeSplitTotal.toFixed(2)}).`
+          `Split amounts must total ${formatAmountAU(grossAmount)} (currently ${formatAmountAU(categorizeSplitTotal)}).`
         );
         setCategorizeSaving(false);
         return;
@@ -1619,7 +1731,11 @@ export default function AccountantReconciliationSessionPage() {
         is_regular_payment: withBusinessExtras ? categorizeIsRegularPayment : false,
         due_date: withBusinessExtras && categorizeIsRegularPayment ? (categorizeDueDate || null) : null,
         alert_name: withBusinessExtras && categorizeIsRegularPayment ? (categorizeAlertName.trim() || null) : null,
+        regular_frequency: withBusinessExtras && categorizeIsRegularPayment ? categorizeRegular.frequency : null,
         ...(categorizeType === "contra" ? { contra_direction: contraDirectionOfBankLine(bankTx) } : {}),
+        ...(categorizeType === "balance_sheet"
+          ? balanceSheetDirectionMeta(bankTx, categorizeAccountId)
+          : {}),
       };
 
 
@@ -1748,6 +1864,11 @@ export default function AccountantReconciliationSessionPage() {
     setBulkGst(false);
     setBulkIsPersonal(false);
     setBulkPersonalPercentage("");
+    setBulkIsRegular(false);
+    setBulkRegularAuto(false);
+    setBulkFrequency("monthly");
+    setBulkAlertName("");
+    setBulkAlertEdited(false);
     setBulkError(null);
     setBulkProgress(null);
     setBulkOpen(true);
@@ -1790,6 +1911,11 @@ export default function AccountantReconciliationSessionPage() {
       );
       return;
     }
+    const bulkRegularOn = allowsBusinessExtras(bulkType) && bulkIsRegular;
+    if (bulkRegularOn && !bulkAlertName.trim()) {
+      setBulkError("Alert name is required for regular payments.");
+      return;
+    }
     const bulkPersonalPercentageValue = Number(
       (Number.parseFloat(bulkPersonalPercentage) || 0).toFixed(2),
     );
@@ -1827,6 +1953,16 @@ export default function AccountantReconciliationSessionPage() {
               metadata: {
                 source: "reconciliation_categorized",
                 ...(bulkType === "contra" ? { contra_direction: contraDirectionOfBankLine(row) } : {}),
+                ...(bulkType === "balance_sheet" ? balanceSheetDirectionMeta(row, bulkAccountId) : {}),
+                ...(bulkRegularOn
+                  ? {
+                      is_regular_payment: true,
+                      // Each line's next due date counts from its own date.
+                      due_date: nextDueDate(row.date, bulkFrequency) || null,
+                      alert_name: bulkAlertName.trim(),
+                      regular_frequency: bulkFrequency,
+                    }
+                  : {}),
               },
               splits: [{ property_id: bulkPropertyId, split_percentage: 100, split_gross_amount: gross }],
               // One percentage across every selected line. Each line's own
@@ -2042,11 +2178,6 @@ export default function AccountantReconciliationSessionPage() {
     return "";
   }
 
-  const isProcessing =
-    uploadStage.type === "uploading" ||
-    uploadStage.type === "starting" ||
-    uploadStage.type === "streaming";
-
   const processingPct =
     uploadStage.type === "uploading"
       ? uploadStage.progress
@@ -2054,7 +2185,12 @@ export default function AccountantReconciliationSessionPage() {
         ? Math.round((uploadStage.pagesDone / uploadStage.pagesTotal) * 100)
         : uploadStage.type === "starting" ? 95 : 0;
 
-  const candidateMatches = computeCandidateMatches(combinedRows, deferredEntityTxs);
+  const isProcessing =
+    uploadStage.type === "uploading" ||
+    uploadStage.type === "starting" ||
+    uploadStage.type === "streaming";
+
+  const candidateMatches = computeCandidateMatches(combinedRows, deferredEntityTxs, optimisticMatches);
   const reconciledCount = Array.from(optimisticMatches.values()).filter((m) => m.status === "confirmed").length;
   const excludedCount = Array.from(optimisticMatches.values()).filter((m) => m.status === "excluded").length;
 
@@ -2099,7 +2235,7 @@ export default function AccountantReconciliationSessionPage() {
     .filter((s) => (s.summary?.skippedRows?.length ?? 0) > 0)
     .map((s) => {
       const cached = reconCache.get(s.id);
-      const date = new Date(s.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+      const date = formatDateAU(s.createdAt);
       return {
         id: s.id,
         label: cached ? statementLabelFor(cached) : `Statement · ${date}`,
@@ -2135,8 +2271,6 @@ export default function AccountantReconciliationSessionPage() {
     }
     const isExcluded = matchEntry?.status === "excluded";
     if (isExcluded) return "Excluded";
-    const candidates = candidateMatches.get(key) ?? [];
-    if (candidates.length > 0) return candidates[0].categoryName;
     return "";
   }, [optimisticMatches, entityTxs, candidateMatches]);
 
@@ -2274,7 +2408,6 @@ export default function AccountantReconciliationSessionPage() {
   const selectableRowsOnPage = useMemo(() => {
     return pagedReconRows.filter((row) => {
       const key = mkey(row.reconId, row.bankTxIndex);
-      const candidates = candidateMatches.get(key) ?? [];
       const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
       const isExcluded = optimisticMatches.get(key)?.status === "excluded";
       if (activeTab === "excluded") {
@@ -2285,7 +2418,7 @@ export default function AccountantReconciliationSessionPage() {
       if (activeTab === "reviewed") {
         return isConfirmed && !isSessionCompleted;
       }
-      const isEligible = !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+      const isEligible = !isConfirmed && !isExcluded && !isSessionCompleted;
       if (!isEligible) return false;
       if (selectedType) {
         const rowType = row.row.credit != null ? "revenue" : "expense";
@@ -2321,9 +2454,111 @@ export default function AccountantReconciliationSessionPage() {
   }
 
   const sessionPeriod = session.periodFrom && session.periodTo
-    ? `${session.periodFrom} → ${session.periodTo}`
-    : session.periodFrom || session.periodTo || "";
+    ? `${formatDateAU(session.periodFrom)} → ${formatDateAU(session.periodTo)}`
+    : displayDateAU(session.periodFrom || session.periodTo || "", "");
 
+
+  // "Is it a regular payment?" in the categorise drawer — under Category
+  // (highlighted, switched on) for Council rates, Water charges, Body
+  // Corporate / Strata, Insurance and Land tax; otherwise further down.
+  const categorizeRegularSection = (
+    <div
+      className={`tx-regular${categorizeRegular.isRegularCategory ? " is-featured" : ""}`}
+      style={categorizeRegular.isRegularCategory ? {
+        border: "1.5px solid var(--regular-featured-line, #c7ccf0)",
+        background: "var(--regular-featured-bg, #fafbff)",
+        borderRadius: 14,
+        padding: "12px 14px",
+        marginTop: 16,
+      } : undefined}
+    >
+      <label className="figma-toggle-container" style={{ marginBottom: categorizeIsRegularPayment ? 16 : 0 }}>
+        <div className="figma-toggle-info">
+          <span className="figma-toggle-title">Is it a regular payment?</span>
+          <span className="figma-toggle-desc">Set a due date and reminder alert</span>
+        </div>
+        <span className="figma-switch">
+          <input
+            type="checkbox"
+            checked={categorizeIsRegularPayment}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              categorizeRegular.onToggle(checked);
+              setCategorizeIsRegularPayment(checked);
+              if (!checked) {
+                setCategorizeDueDate("");
+                setCategorizeDueDateTouched(false);
+                setCategorizeAlertName("");
+                setCategorizeUserEditedAlertName(false);
+              }
+            }}
+          />
+          <span className="figma-switch-slider" />
+        </span>
+      </label>
+
+      {categorizeRegular.autoOn && (
+        <p className="tx-regular-note">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg>
+          <span>Turned on because <b>{categorizeCategoryName}</b> is usually a regular bill. Switch it off if this one isn&apos;t.</span>
+        </p>
+      )}
+
+      {categorizeIsRegularPayment && (
+        <div className="recon-categorize-grid recon-regular-grid">
+          <div className="recon-categorize-field">
+            <label className="recon-categorize-label">How often? <span className="is-required">*</span></label>
+            <StaticSelect
+              value={categorizeRegular.frequency}
+              options={REGULAR_FREQUENCIES.map((f) => ({ label: f.label, value: f.value }))}
+              onChange={(val) => categorizeRegular.setFrequency(val as RegularFrequency)}
+            />
+          </div>
+          <div className="recon-categorize-field">
+            <label className="recon-categorize-label">Next due date <span className="is-required">*</span></label>
+            <input
+              type="date"
+              aria-label="Next due date"
+              className={`recon-categorize-input${showCategorizeDueDateError ? " has-error" : ""}`}
+              style={{ height: '48px' }}
+              value={categorizeDueDate}
+              onChange={(e) => {
+                setCategorizeDueDate(e.target.value);
+                setCategorizeDueDateTouched(true);
+                categorizeRegular.onDueDateTyped();
+              }}
+              onBlur={() => setCategorizeDueDateTouched(true)}
+            />
+            {showCategorizeDueDateError ? (
+              <p className="recon-split-row-error" style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "4px", color: "#da3838", fontSize: "12px", fontWeight: "600" }}>
+                <svg style={{ width: "14px", height: "14px" }} viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+                </svg>
+                <span>{categorizeDueDateError}</span>
+              </p>
+            ) : (
+              <span className="tx-regular-hint">{categorizeRegular.dueHint.replace("invoice date", "transaction date")}</span>
+            )}
+          </div>
+          <div className="recon-categorize-field" style={{ gridColumn: "1 / -1" }}>
+            <label className="recon-categorize-label">Alert Name <span className="is-required">*</span></label>
+            <input
+              type="text"
+              aria-label="Alert name"
+              className="recon-categorize-input"
+              style={{ height: '48px' }}
+              placeholder="e.g. Quarterly insurance reminder"
+              value={categorizeAlertName}
+              onChange={(e) => {
+                setCategorizeAlertName(e.target.value);
+                setCategorizeUserEditedAlertName(true);
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
   return (
     <section className="accountant-reconciliation-page">
       <Link
@@ -2413,7 +2648,7 @@ export default function AccountantReconciliationSessionPage() {
           <div style={{ padding: "12px 16px", borderBottom: "1px solid #e5e7eb" }}>
             <AgentProgress
               title="Yexoria Agent is reading your statement"
-              subtitle={uploadStageLabel()}
+              subtitle={loaderFileName || uploadStageLabel()}
               steps={STATEMENT_AGENT_STEPS}
               activeIndex={statementAgentStep(uploadStage)}
               activeDetail={statementAgentDetail(uploadStage)}
@@ -2443,7 +2678,7 @@ export default function AccountantReconciliationSessionPage() {
           </div>
         )}
 
-        {statements.length === 0 ? (
+        {statements.length === 0 && isProcessing ? null : statements.length === 0 ? (
           <div
             className={`accountant-document-empty-state${isDragging ? " is-dragging" : ""}`}
             onDragOver={(e) => {
@@ -2530,7 +2765,7 @@ export default function AccountantReconciliationSessionPage() {
             {statements.map((item) => {
               const selected = selectedHistoryIds.includes(item.id);
               const loading = reconLoadingIds.has(item.id);
-              const date = new Date(item.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+              const date = formatDateAU(item.createdAt);
               const txCount = item.summary?.totalTransactions ?? "—";
               const pages = item.totalPages ? `${item.totalPages} pages` : "";
               const cached = reconCache.get(item.id);
@@ -2569,7 +2804,7 @@ export default function AccountantReconciliationSessionPage() {
           <div><span>Total Debits</span></div>
           <strong>{fmtAud(aggregatedSummary.totalDebits)}</strong>
           <small>{selectedRecons.length === 1 && selectedRecons[0].account
-            ? `Opening: ${fmtAud(selectedRecons[0].account.openingBalance)}`
+            ? `Opening: ${selectedRecons[0].account.openingBalance == null ? "not on statement" : fmtAud(selectedRecons[0].account.openingBalance)}`
             : `${selectedRecons.length} statement${selectedRecons.length === 1 ? "" : "s"} selected`}</small>
         </article>
         <article>
@@ -2581,7 +2816,7 @@ export default function AccountantReconciliationSessionPage() {
           <span>Total Credits</span>
           <strong className="is-good-text">{fmtAud(aggregatedSummary.totalCredits)}</strong>
           <small>{selectedRecons.length === 1 && selectedRecons[0].account
-            ? `Closing: ${fmtAud(selectedRecons[0].account.closingBalance)}`
+            ? `Closing: ${selectedRecons[0].account.closingBalance == null ? "not on statement" : fmtAud(selectedRecons[0].account.closingBalance)}`
             : ""}</small>
         </article>
         <article className="recon-kpi-reconciled">
@@ -2854,10 +3089,9 @@ export default function AccountantReconciliationSessionPage() {
                           if (!typeToSelect) {
                             const firstEligible = pagedReconRows.find((row) => {
                               const key = mkey(row.reconId, row.bankTxIndex);
-                              const candidates = candidateMatches.get(key) ?? [];
                               const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
                               const isExcluded = optimisticMatches.get(key)?.status === "excluded";
-                              return !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+                              return !isConfirmed && !isExcluded && !isSessionCompleted;
                             });
                             if (firstEligible) {
                               typeToSelect = firstEligible.row.credit != null ? "revenue" : "expense";
@@ -2865,10 +3099,9 @@ export default function AccountantReconciliationSessionPage() {
                           }
                           pagedReconRows.forEach((row) => {
                             const key = mkey(row.reconId, row.bankTxIndex);
-                            const candidates = candidateMatches.get(key) ?? [];
                             const isConfirmed = optimisticMatches.get(key)?.status === "confirmed";
                             const isExcluded = optimisticMatches.get(key)?.status === "excluded";
-                            const isEligible = !isConfirmed && !isExcluded && candidates.length === 0 && !isSessionCompleted;
+                            const isEligible = !isConfirmed && !isExcluded && !isSessionCompleted;
                             if (isEligible) {
                               const rowType = row.row.credit != null ? "revenue" : "expense";
                               if (rowType === typeToSelect) {
@@ -3267,7 +3500,7 @@ export default function AccountantReconciliationSessionPage() {
                 ? (isExcluded && !isSessionCompleted)
                 : activeTab === "reviewed"
                   ? (isConfirmed && !isSessionCompleted)
-                  : (!isConfirmed && !isExcluded && !hasCandidates && !isSessionCompleted);
+                  : (!isConfirmed && !isExcluded && !isSessionCompleted);
               const rowType = row.credit != null ? "revenue" : "expense";
               // The sign lock belongs to bulk categorize. Undo (Reviewed and
               // Excluded) is sign-agnostic, so nothing is dimmed on those tabs.
@@ -3333,11 +3566,6 @@ export default function AccountantReconciliationSessionPage() {
               ) : isExcluded ? (
                 <>
                   <strong>Excluded</strong>
-                </>
-              ) : hasCandidates ? (
-                <>
-                  <strong>{candidates[0].categoryName}</strong>
-                  {candidates[0].subcategoryName && <small>{candidates[0].subcategoryName}</small>}
                 </>
               ) : (
                 <button
@@ -3445,9 +3673,15 @@ export default function AccountantReconciliationSessionPage() {
 
                     <div>
                       <strong>{row.payee ?? row.description}</strong>
-                      <small>{row.date}</small>
+                      <small>{displayDateAU(row.date)}</small>
                       {!isConfirmed && !isExcluded && hasCandidates && !entityTxsLoading && (
-                        <span className="recon-match-badge">✓ {candidates.length} Match{candidates.length > 1 ? "es" : ""} Found</span>
+                        <span
+                          className="recon-match-badge"
+                          style={{ background: "#fef3c7", color: "#92400e" }}
+                          title="An existing transaction has the same date, amount and description. Review it, or categorize this line if it is a separate transaction."
+                        >
+                          ⚠ Possible duplicate{candidates.length > 1 ? ` (${candidates.length})` : ""}
+                        </span>
                       )}
                       {entityTxsLoading && !isConfirmed && !isExcluded && (
                         <span className="recon-shimmer" style={{ marginTop: 6, display: "block" }} />
@@ -3486,7 +3720,7 @@ export default function AccountantReconciliationSessionPage() {
                               </div>
                               <div className="recon-match-card-field">
                                 <dt>Date</dt>
-                                <dd>{candidate.invoiceDate}</dd>
+                                <dd>{displayDateAU(candidate.invoiceDate)}</dd>
                               </div>
                               <div className="recon-match-card-field">
                                 <dt>Type</dt>
@@ -3802,6 +4036,10 @@ export default function AccountantReconciliationSessionPage() {
                           )}
                         </div>
 
+                        {/* A regular-bill category (Council rates, Water, Strata, Insurance,
+                            Land tax) brings "Is it a regular payment?" up here, switched on. */}
+                        {allowsBusinessExtras(categorizeType) && categorizeRegular.isRegularCategory && categorizeRegularSection}
+
                         {/* Add Asset. */}
                         {allowsBusinessExtras(categorizeType) && (
                           <div style={{ marginTop: 16 }}>
@@ -3991,11 +4229,11 @@ export default function AccountantReconciliationSessionPage() {
                                 <div className="figma-portion-wrapper">
                                   <div className="figma-portion-box">
                                     <span className="figma-portion-label">Business portion (deductible)</span>
-                                    <span className="figma-portion-value">A$ {categorizeBusinessPortion.toFixed(2)}</span>
+                                    <span className="figma-portion-value">A$ {formatAmountAU(categorizeBusinessPortion)}</span>
                                   </div>
                                   <div className="figma-portion-box">
                                     <span className="figma-portion-label">Personal portion</span>
-                                    <span className="figma-portion-value">A$ {categorizePersonalPortion.toFixed(2)}</span>
+                                    <span className="figma-portion-value">A$ {formatAmountAU(categorizePersonalPortion)}</span>
                                   </div>
                                 </div>
 
@@ -4009,74 +4247,9 @@ export default function AccountantReconciliationSessionPage() {
                           </div>
                         )}
 
-                        {/* Is it a regular payment? */}
-                        {allowsBusinessExtras(categorizeType) && (
-                          <div style={{ marginTop: 16 }}>
-                            <label className="figma-toggle-container" style={{ marginBottom: categorizeIsRegularPayment ? 16 : 0 }}>
-                              <div className="figma-toggle-info">
-                                <span className="figma-toggle-title">Is it a regular payment?</span>
-                                <span className="figma-toggle-desc">Set a due date and reminder alert</span>
-                              </div>
-                              <span className="figma-switch">
-                                <input
-                                  type="checkbox"
-                                  checked={categorizeIsRegularPayment}
-                                  onChange={(e) => {
-                                    const checked = e.target.checked;
-                                    setCategorizeIsRegularPayment(checked);
-                                    if (!checked) {
-                                      setCategorizeDueDate("");
-                                      setCategorizeDueDateTouched(false);
-                                      setCategorizeAlertName("");
-                                      setCategorizeUserEditedAlertName(false);
-                                    }
-                                  }}
-                                />
-                                <span className="figma-switch-slider" />
-                              </span>
-                            </label>
-
-                            {categorizeIsRegularPayment && (
-                              <div className="recon-categorize-grid" style={{ marginBottom: 16 }}>
-                                <div className="recon-categorize-field">
-                                  <label className="recon-categorize-label">Due Date <span className="is-required">*</span></label>
-                                  <input
-                                    type="date"
-                                    className={`recon-categorize-input${showCategorizeDueDateError ? " has-error" : ""}`}
-                                    style={{ height: '48px' }}
-                                    value={categorizeDueDate}
-                                    onChange={(e) => {
-                                      setCategorizeDueDate(e.target.value);
-                                      setCategorizeDueDateTouched(true);
-                                    }}
-                                    onBlur={() => setCategorizeDueDateTouched(true)}
-                                  />
-                                  {showCategorizeDueDateError && (
-                                    <p className="recon-split-row-error" style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "4px", color: "#da3838", fontSize: "12px", fontWeight: "600" }}>
-                                      <svg style={{ width: "14px", height: "14px" }} viewBox="0 0 20 20" fill="currentColor">
-                                        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-                                      </svg>
-                                      <span>{categorizeDueDateError}</span>
-                                    </p>
-                                  )}
-                                </div>
-                                <div className="recon-categorize-field">
-                                  <label className="recon-categorize-label">Alert Name <span className="is-required">*</span></label>
-                                  <input
-                                    type="text"
-                                    className="recon-categorize-input"
-                                    style={{ height: '48px' }}
-                                    placeholder="e.g. Quarterly insurance reminder"
-                                    value={categorizeAlertName}
-                                    onChange={(e) => {
-                                      setCategorizeAlertName(e.target.value);
-                                      setCategorizeUserEditedAlertName(true);
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                            )}
-                          </div>
+                        {/* Is it a regular payment? — here unless the category moved it up (below Category). */}
+                        {allowsBusinessExtras(categorizeType) && !categorizeRegular.isRegularCategory && (
+                          <div style={{ marginTop: 16 }}>{categorizeRegularSection}</div>
                         )}
 
                         {/* Split option and section placed before GST */}
@@ -4163,7 +4336,7 @@ export default function AccountantReconciliationSessionPage() {
                                     className={`recon-split-total-info${!categorizeSplitMatches ? " is-mismatch" : ""}`}
                                   >
                                     {activeGrossAmount > 0
-                                      ? `Split total: ${categorizeSplitTotal.toFixed(2)} of ${activeGrossAmount.toFixed(2)}`
+                                      ? `Split total: ${formatAmountAU(categorizeSplitTotal)} of ${formatAmountAU(activeGrossAmount)}`
                                       : "Splits must equal the transaction total."}
                                   </span>
                                   <button
@@ -4660,6 +4833,83 @@ export default function AccountantReconciliationSessionPage() {
                   </div>
                 )}
               </div>
+
+              {/* Is it a regular payment? — highlighted and switched on for
+                  Council rates, Water, Strata, Insurance and Land tax. */}
+              {allowsBusinessExtras(bulkType) && (
+                <div
+                  className={`tx-regular${bulkBillFrequency ? " is-featured" : ""}`}
+                  style={{
+                    marginTop: 16,
+                    ...(bulkBillFrequency
+                      ? {
+                          border: "1.5px solid var(--regular-featured-line, #c7ccf0)",
+                          background: "var(--regular-featured-bg, #fafbff)",
+                          borderRadius: 14,
+                          padding: "12px 14px",
+                        }
+                      : {}),
+                  }}
+                >
+                  <label className="figma-toggle-container" style={{ marginBottom: bulkIsRegular ? 16 : 0 }}>
+                    <div className="figma-toggle-info">
+                      <span className="figma-toggle-title">Is it a regular payment?</span>
+                      <span className="figma-toggle-desc">Set a reminder alert for each line</span>
+                    </div>
+                    <span className="figma-switch">
+                      <input
+                        type="checkbox"
+                        checked={bulkIsRegular}
+                        onChange={(e) => {
+                          setBulkRegularAuto(false);
+                          setBulkIsRegular(e.target.checked);
+                        }}
+                      />
+                      <span className="figma-switch-slider" />
+                    </span>
+                  </label>
+
+                  {bulkIsRegular && bulkRegularAuto && (
+                    <p className="tx-regular-note">
+                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg>
+                      <span>Turned on because <b>{bulkCategoryName}</b> is usually a regular bill. Switch it off if these aren&apos;t.</span>
+                    </p>
+                  )}
+
+                  {bulkIsRegular && (
+                    <div className="recon-categorize-grid recon-regular-grid">
+                      <div className="recon-categorize-field">
+                        <label className="recon-categorize-label">How often? <span className="is-required">*</span></label>
+                        <StaticSelect
+                          value={bulkFrequency}
+                          options={REGULAR_FREQUENCIES.map((f) => ({ label: f.label, value: f.value }))}
+                          onChange={(val) => setBulkFrequency(val as RegularFrequency)}
+                        />
+                      </div>
+                      <div className="recon-categorize-field">
+                        <span className="recon-categorize-label">Next due date</span>
+                        <div className="recon-categorize-input recon-regular-per-line">Worked out for each line</div>
+                        <span className="tx-regular-hint">{bulkDueExample}</span>
+                      </div>
+                      <div className="recon-categorize-field" style={{ gridColumn: "1 / -1" }}>
+                        <label className="recon-categorize-label">Alert Name <span className="is-required">*</span></label>
+                        <input
+                          type="text"
+                          aria-label="Alert name"
+                          className="recon-categorize-input"
+                          style={{ height: "48px" }}
+                          placeholder="e.g. Quarterly insurance reminder"
+                          value={bulkAlertName}
+                          onChange={(e) => {
+                            setBulkAlertName(e.target.value);
+                            setBulkAlertEdited(true);
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Same gate as the single drawer: contra carries no GST and the
               database rejects one that does. */}

@@ -273,7 +273,7 @@ export default function Home() {
           >
             <img
               src="/clear-tax-logo.svg"
-              alt="Yexoria"
+              alt="Yexoria Accountants"
               className="ct-brand-logo"
             />
           </Link>
@@ -371,7 +371,7 @@ export default function Home() {
           >
             <img
               src="/clear-tax-logo.svg"
-              alt="Yexoria"
+              alt="Yexoria Accountants"
               className="ct-brand-logo"
             />
           </Link>
@@ -537,7 +537,7 @@ export default function Home() {
           {/* Mobile Floating Pill: Top */}
           <div className="ct-mobile-top-pill">
             <span className="dot" />
-            <span>Live Equity: +$340k</span>
+            <span>Live Equity: <span className="highlight">+$340k</span></span>
           </div>
 
           {/* Mobile Floating Pill: Bottom */}
@@ -549,9 +549,19 @@ export default function Home() {
           </div>
 
           <img
-            src="/Image1.png"
+            src="/landing/client-dashboard-desktop.webp"
             alt="Yexoria Dashboard Preview"
-            className="ct-mockup-img"
+            width={2400}
+            height={1500}
+            className="ct-mockup-img ct-shot-desktop"
+          />
+          <img
+            src="/landing/client-dashboard-mobile.webp"
+            alt="Yexoria Dashboard Preview on mobile"
+            width={750}
+            height={1624}
+            loading="lazy"
+            className="ct-mockup-img ct-shot-mobile"
           />
         </div>
       </main>
@@ -752,9 +762,19 @@ export default function Home() {
                 <div className="ct-clarity-visual-col scroll-reveal scroll-reveal-right">
                   <div className="ct-clarity-img-wrapper">
                     <img
-                      src="/Image1.png"
+                      src="/landing/client-dashboard-desktop.webp"
                       alt="Yexoria Dashboard Preview"
-                      className="ct-clarity-mockup-img"
+                      width={2400}
+                      height={1500}
+                      className="ct-clarity-mockup-img ct-shot-desktop"
+                    />
+                    <img
+                      src="/landing/client-dashboard-mobile.webp"
+                      alt="Yexoria Dashboard Preview on mobile"
+                      width={750}
+                      height={1624}
+                      loading="lazy"
+                      className="ct-clarity-mockup-img ct-shot-mobile"
                     />
                   </div>
                 </div>
@@ -1001,9 +1021,19 @@ export default function Home() {
                 </p>
                 <div className="ct-mcard-img-wrap">
                   <img
-                    src="/Image1.png"
+                    src="/landing/client-dashboard-desktop.webp"
                     alt="Consolidated Portfolio View"
-                    className="ct-mcard-img"
+                    width={2400}
+                    height={1500}
+                    className="ct-mcard-img ct-shot-desktop"
+                  />
+                  <img
+                    src="/landing/client-dashboard-mobile.webp"
+                    alt="Consolidated Portfolio View on mobile"
+                    width={750}
+                    height={1624}
+                    loading="lazy"
+                    className="ct-mcard-img ct-shot-mobile"
                   />
                 </div>
               </div>
@@ -1257,9 +1287,19 @@ export default function Home() {
             {/* Window Content: Dashboard Image */}
             <div className="ct-demo-window-content">
               <img
-                src="/Image1.png"
+                src="/landing/client-dashboard-desktop.webp"
                 alt="Yexoria Live Dashboard - Real-time metrics and portfolio tracking"
-                className="ct-demo-dashboard-img"
+                width={2400}
+                height={1500}
+                className="ct-demo-dashboard-img ct-shot-desktop"
+              />
+              <img
+                src="/landing/client-dashboard-mobile.webp"
+                alt="Yexoria Live Dashboard - Real-time metrics and portfolio tracking on mobile"
+                width={750}
+                height={1624}
+                loading="lazy"
+                className="ct-demo-dashboard-img ct-shot-mobile"
               />
             </div>
           </div>

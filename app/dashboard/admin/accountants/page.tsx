@@ -3,8 +3,11 @@
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { getSession } from "@/src/lib/session";
-import ExportMenu from "../_components/ExportMenu";
-import { PortalDashboardSkeleton } from "../../../components/PortalSkeletons";
+import ConsoleScope from "../_components/ConsoleScope";
+import { DataTable } from "../../_console/components/DataTable";
+import { ExportMenu } from "../../_console/components/ExportMenu";
+import { Badge, Card, EmptyState, FilterBar, Kpi, KpiGrid, PageHeader, Person, SearchField } from "../../_console/components/ui";
+import { formatNumber } from "../../_console/lib/format";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -150,8 +153,6 @@ const MOCK_ACCOUNTANTS: AccountantData[] = [
 export default function AccountantsPage() {
   const [accountants, setAccountants] = useState<AccountantData[]>(MOCK_ACCOUNTANTS);
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"All" | "Active" | "Pending setup">("All");
-  const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -243,292 +244,116 @@ export default function AccountantsPage() {
         acc.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
         acc.role.toLowerCase().includes(searchQuery.toLowerCase());
 
-      const matchesStatus = statusFilter === "All" || acc.status === statusFilter;
 
-      return matchesSearch && matchesStatus;
+      return matchesSearch;
     });
-  }, [accountants, searchQuery, statusFilter]);
+  }, [accountants, searchQuery]);
 
   // Aggregate values
   const stats = useMemo(() => {
     const total = accountants.length;
-    const active = accountants.filter((a) => a.status === "Active").length;
-    const pending = total - active;
-
-    const rates = accountants
-      .map((a) => a.reconciliationRate)
-      .filter((r): r is number => r !== null);
-    const avgRate = rates.length > 0 ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : 63;
+    const values = accountants
+      .map((a) => (typeof a.portfolioValue === "string" ? parseFloat(a.portfolioValue.replace(/[^0-9.]/g, "")) : NaN))
+      .filter((value) => Number.isFinite(value));
+    const avgPortfolio = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    const totalPortfolio = values.reduce((a, b) => a + b, 0);
 
     return {
       total,
-      active,
-      pending,
-      avgRate,
+      avgPortfolio,
+      totalPortfolio,
     };
   }, [accountants]);
 
-  if (isLoading) {
-    return <PortalDashboardSkeleton />;
-  }
+  const toNumber = (value: number | string) => (typeof value === "number" ? value : Number.NaN);
+  const money = (value: string) => {
+    const parsed = Number.parseFloat(String(value).replace(/[^0-9.]/g, ""));
+    return Number.isFinite(parsed) ? parsed : -1;
+  };
+  const clientCounts = accountants.map((a) => toNumber(a.clients)).filter((n) => Number.isFinite(n));
+  const avgClients = clientCounts.length ? clientCounts.reduce((a, b) => a + b, 0) / clientCounts.length : null;
+  const dash = <span className="cpc-muted">—</span>;
 
   return (
-    <div className="flex flex-col gap-8 pb-12 w-full animate-fade-in font-sans">
-      {/* Header bar */}
-      <div className="flex justify-between items-center flex-wrap gap-4 border-b border-gray-100 pb-4">
-        <div>
-          <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Accountants</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {stats.total} total · {stats.active} active · {stats.pending} pending account setup
-          </p>
-        </div>
-        <div className="flex items-center gap-3 relative">
-          <div className="relative">
-            <button
-              onClick={() => setIsFilterDropdownOpen(!isFilterDropdownOpen)}
-              className="inline-flex items-center gap-2 px-4 py-2 border border-slate-200 bg-white rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer"
-              type="button"
-            >
-              <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3c-1.2 0-2.4 0-3.6.1C5.7 3.4 3 6.2 3 9.6v4.8c0 3.4 2.7 6.2 5.4 6.5 2.4.2 4.8.2 7.2 0 2.7-.3 5.4-3.1 5.4-6.5V9.6c0-3.4-2.7-6.2-5.4-6.5-1.2-.1-2.4-.1-3.6-.1z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 9h8M8 13h5" />
-              </svg>
-              Filter{statusFilter !== "All" ? `: ${statusFilter}` : ""}
-            </button>
-
-            {isFilterDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-50 p-1.5 flex flex-col gap-0.5">
-                {[
-                  { value: "All", label: "All Statuses" },
-                  { value: "Active", label: "Active" },
-                  { value: "Pending setup", label: "Pending setup" }
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    onClick={() => {
-                      setStatusFilter(option.value as any);
-                      setIsFilterDropdownOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${statusFilter === option.value
-                      ? "bg-blue-50 text-blue-700"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                      }`}
-                    type="button"
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <ExportMenu
-            filename="accountants"
-            visibleRows={filteredAccountants}
-            allRows={accountants}
-            columns={[
-              { header: "Accountant", value: (a: AccountantData) => a.name },
-              { header: "Email", value: (a: AccountantData) => a.email },
-              { header: "Status", value: (a: AccountantData) => a.status },
-              { header: "Clients", value: (a: AccountantData) => a.clients },
-              { header: "Properties", value: (a: AccountantData) => a.properties },
-              { header: "Entities", value: (a: AccountantData) => a.entities },
-              { header: "Transactions", value: (a: AccountantData) => a.transactions },
-              { header: "Portfolio value", value: (a: AccountantData) => a.portfolioValue },
-              { header: "Reconciliation %", value: (a: AccountantData) => a.reconciliationRate },
-              { header: "Last active", value: (a: AccountantData) => a.lastActive },
-            ]}
-          />
-          <Link href="/dashboard/admin/invite" className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-semibold text-white transition shadow-sm">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-            </svg>
-            Invite accountant
-          </Link>
-        </div>
-      </div>
-
-      {/* Aggregate Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] transition hover:shadow-md hover:translate-y-[-2px] duration-200">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Total accountants</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block">{stats.total}</span>
-          <p className="!text-[12px] text-slate-custom mt-1">
-            {stats.active} active · {stats.pending} pending
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] transition hover:shadow-md hover:translate-y-[-2px] duration-200">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Avg clients / accountant</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block">7.0</span>
-          <p className="!text-[12px] text-slate-custom mt-1">Range 3–11</p>
-        </div>
-
-        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] transition hover:shadow-md hover:translate-y-[-2px] duration-200">
-          <p className="!text-[11.5px] font-medium text-slate-custom uppercase tracking-wider">Avg reconciliation rate</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block">{stats.avgRate}%</span>
-          <p className="!text-[12px] text-slate-custom mt-1">
-            Org target: 80%
-          </p>
-        </div>
-      </div>
-
-      {/* Table Container Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
-        {/* Table Header Controls */}
-        <div className="flex justify-between items-center flex-wrap gap-4 p-5 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-800">All accountants</h2>
-            <span className="px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-600 rounded-full">
-              {filteredAccountants.length}
-            </span>
-          </div>
-          <div className="relative min-w-[280px]">
-            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <svg className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                <circle cx="11" cy="11" r="6" />
-                <path d="m20 20-4.2-4.2" />
-              </svg>
-            </span>
-            <input
-              type="text"
-              placeholder="Search by name or email..."
-              className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50/50 hover:bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-        </div>
-
-        {/* Responsive Table */}
-        <div className="w-full overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="bg-slate-50/75 border-b border-slate-100">
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Accountant</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Status</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-center">Clients</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-center">Properties</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-center">Entities</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider text-center">Transactions</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Portfolio Value</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Reconciled</th>
-                <th className="p-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Last Active</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredAccountants.map((acc) => {
-                const linkId = acc.id;
-                return (
-                  <tr
-                    key={acc.id}
-                    className="hover:bg-slate-50/80 transition-colors duration-150 group cursor-pointer"
-                  >
-                    <td className="p-4">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="flex items-center gap-3 block h-full">
-                        <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs ${acc.avatarBg} shrink-0`}>
-                          {acc.avatar}
-                        </div>
-                        <div>
-                          <span className="font-semibold text-slate-900 block group-hover:text-blue-600 transition">
-                            {acc.name}
-                          </span>
-                          <span className="text-xs text-slate-400">{acc.email}</span>
-                        </div>
-                      </Link>
-                    </td>
-                    <td className="p-4">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="block h-full">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${acc.status === "Active"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-700"
-                            }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${acc.status === "Active" ? "bg-emerald-500" : "bg-amber-500"
-                              }`}
-                          />
-                          {acc.status}
-                        </span>
-                      </Link>
-                    </td>
-                    <td className="p-4 text-center">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="font-semibold text-slate-700 block h-full">
-                        {acc.clients}
-                      </Link>
-                    </td>
-                    <td className="p-4 text-center">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="text-slate-500 block h-full">
-                        {acc.properties}
-                      </Link>
-                    </td>
-                    <td className="p-4 text-center">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="text-slate-500 block h-full">
-                        {acc.entities}
-                      </Link>
-                    </td>
-                    <td className="p-4 text-center">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="text-slate-500 block h-full">
-                        {acc.transactions}
-                      </Link>
-                    </td>
-                    <td className="p-4">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="font-semibold text-slate-700 block h-full">
-                        {acc.portfolioValue}
-                      </Link>
-                    </td>
-                    <td className="p-4">
-                      <Link href={`/dashboard/admin/accountants/${linkId}`} className="block h-full">
-                        {acc.reconciliationRate !== null ? (
-                          <div className="flex items-center gap-3 min-w-[120px]">
-                            <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${acc.reconciliationRate >= 75
-                                  ? "bg-emerald-500"
-                                  : acc.reconciliationRate >= 50
-                                    ? "bg-amber-500"
-                                    : "bg-rose-500"
-                                  }`}
-                                style={{ width: `${acc.reconciliationRate}%` }}
-                              />
-                            </div>
-                            <span className="text-xs font-bold text-slate-700 w-8 text-right">
-                              {acc.reconciliationRate}%
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 font-medium">--</span>
-                        )}
-                      </Link>
-                    </td>
-                    <td className="p-4">
-                      <div className="block h-full">
-                        {acc.status === "Pending setup" ? (
-                          <span className="text-xs font-bold text-slate-600 bg-slate-100 border border-slate-200 px-3 py-1 rounded inline-block">
-                            Invite sent
-                          </span>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${acc.lastActive === "Today"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : acc.lastActive === "Yesterday"
-                                ? "bg-blue-50 text-blue-700"
-                                : "bg-amber-50 text-amber-700"
-                              }`}
-                          >
-                            {acc.lastActive}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
+    <ConsoleScope>
+      <PageHeader
+        title="Accountants"
+        subtitle={`${stats.total} accountants in your organisation`}
+        actions={
+          <>
+            <ExportMenu<AccountantData>
+              build={() => ({
+                title: "Accountants",
+                filename: "accountants",
+                columns: [
+                  { header: "Accountant", value: (a) => a.name },
+                  { header: "Email", value: (a) => a.email },
+                  { header: "Clients", value: (a) => a.clients },
+                  { header: "Properties", value: (a) => a.properties },
+                  { header: "Entities", value: (a) => a.entities },
+                  { header: "Transactions", value: (a) => a.transactions },
+                  { header: "Portfolio value", value: (a) => a.portfolioValue },
+                  { header: "Last active", value: (a) => (a.status === "Pending setup" ? "" : a.lastActive) },
+                ],
+                rows: filteredAccountants,
               })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+            />
+            <Link href="/dashboard/admin/invite" className="cpc-btn cpc-btn-primary" style={{ color: "#fff", textDecoration: "none" }}>
+              + Invite accountant
+            </Link>
+          </>
+        }
+      />
+
+      <KpiGrid>
+        <Kpi label="Total accountants" loading={isLoading} value={formatNumber(stats.total)} hint="in your organisation" />
+        <Kpi
+          label="Avg clients / accountant"
+          loading={isLoading}
+          value={avgClients != null ? avgClients.toFixed(1) : "—"}
+          hint={clientCounts.length ? `Range ${Math.min(...clientCounts)}–${Math.max(...clientCounts)}` : undefined}
+        />
+        <Kpi
+          label="Avg portfolio value"
+          loading={isLoading}
+          value={stats.avgPortfolio != null ? `$${stats.avgPortfolio.toFixed(1)}M` : "—"}
+          hint={`per accountant · $${stats.totalPortfolio.toFixed(1)}M in total`}
+        />
+      </KpiGrid>
+
+      <Card flush title="All accountants" meta={`${filteredAccountants.length} of ${accountants.length} shown`}>
+        <FilterBar flat>
+          <SearchField id="acc-q" value={searchQuery} onChange={setSearchQuery} placeholder="Name or email" />
+        </FilterBar>
+        <DataTable<AccountantData>
+          caption="All accountants"
+          loading={isLoading}
+          rows={filteredAccountants}
+          rowKey={(a) => a.id}
+          pageSize={10}
+          initialSort={{ id: "value", direction: "desc" }}
+          empty={<EmptyState title="No accountants match this search" />}
+          columns={[
+            {
+              id: "name",
+              header: "Accountant",
+              cell: (a) => <Person name={a.name} sub={a.email} href={`/dashboard/admin/accountants/${a.id}`} />,
+              sortValue: (a) => a.name,
+            },
+            { id: "clients", header: "Clients", align: "right", cell: (a) => (typeof a.clients === "number" ? <strong>{a.clients}</strong> : dash), sortValue: (a) => toNumber(a.clients) || -1 },
+            { id: "props", header: "Properties", align: "right", cell: (a) => (typeof a.properties === "number" ? a.properties : dash), sortValue: (a) => toNumber(a.properties) || -1 },
+            { id: "entities", header: "Entities", align: "right", cell: (a) => (typeof a.entities === "number" ? a.entities : dash), sortValue: (a) => toNumber(a.entities) || -1 },
+            { id: "txns", header: "Transactions", align: "right", cell: (a) => (typeof a.transactions === "number" ? formatNumber(a.transactions) : dash), sortValue: (a) => toNumber(a.transactions) || -1 },
+            { id: "value", header: "Portfolio value", align: "right", cell: (a) => (money(a.portfolioValue) >= 0 ? <strong>{a.portfolioValue}</strong> : dash), sortValue: (a) => money(a.portfolioValue) },
+            {
+              id: "active",
+              header: "Last active",
+              cell: (a) =>
+                a.status === "Pending setup" ? dash : <Badge tone={a.lastActive === "Today" ? "green" : a.lastActive === "Yesterday" ? "blue" : "amber"}>{a.lastActive}</Badge>,
+            },
+          ]}
+        />
+      </Card>
+    </ConsoleScope>
   );
 }

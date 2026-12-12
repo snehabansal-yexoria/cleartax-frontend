@@ -8,7 +8,6 @@ import { ExportMenu } from "../_console/components/ExportMenu";
 import { PlusIcon, UserPlusIcon } from "../_console/components/icons";
 import {
   ApiPending,
-  Badge,
   BarList,
   Card,
   ColumnChart,
@@ -17,7 +16,6 @@ import {
   Kpi,
   KpiGrid,
   Legend,
-  Meter,
   Notice,
   PageHeader,
   Person,
@@ -26,15 +24,14 @@ import {
 import { formatCompactMoney, formatDate, formatNumber } from "../_console/lib/format";
 import { lastTwelveMonths, orgMetrics, platformMetrics } from "../_console/lib/sampleData";
 import {
-  ORG_STATUS_LABEL,
+  adminChanges,
   currentAdmin,
   getPeriod,
   inPeriod,
-  isPendingStatus,
   joinOrganisations,
   useAdmins,
   useOrganisations,
-  type OrgStatus,
+  type AdminChange,
   type OrganisationRow,
   type PeriodId,
 } from "../_console/lib/superAdminData";
@@ -50,25 +47,22 @@ export default function SuperAdminDashboardPage() {
   const orgs = useOrganisations();
   const admins = useAdmins();
   const [periodId, setPeriodId] = useState<PeriodId>("last-12");
-  const [status, setStatus] = useState<OrgStatus | "all">("all");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteOrgId, setInviteOrgId] = useState("");
 
   const period = getPeriod(periodId);
   const rows = useMemo(() => joinOrganisations(orgs.data, admins.data), [orgs.data, admins.data]);
-  const visible = useMemo(() => rows.filter((row) => status === "all" || row.status === status), [rows, status]);
+  const visible = rows;
   const adminList = useMemo(() => admins.data ?? [], [admins.data]);
   const loading = orgs.isLoading || admins.isLoading;
-  const count = (value: OrgStatus) => rows.filter((row) => row.status === value).length;
-  const pendingAdmins = adminList.filter((admin) => isPendingStatus(admin.status)).length;
+  const withAdmin = rows.filter((row) => row.admins.length > 0).length;
 
   const recent = useMemo(
     () =>
-      [...adminList]
-        .filter((admin) => admin.createdAt && inPeriod(admin.createdAt, period))
-        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      adminChanges(rows)
+        .filter((change) => inPeriod(change.at, period))
         .slice(0, 6),
-    [adminList, period],
+    [rows, period],
   );
 
   const inviteTarget = rows.find((row) => row.id === inviteOrgId) ?? null;
@@ -112,7 +106,6 @@ export default function SuperAdminDashboardPage() {
                   { header: "Contact email", value: (row: OrganisationRow) => row.email },
                   { header: "Admin", value: (row: OrganisationRow) => currentAdmin(row)?.name ?? "" },
                   { header: "Admin email", value: (row: OrganisationRow) => currentAdmin(row)?.email ?? "" },
-                  { header: "Status", value: (row: OrganisationRow) => ORG_STATUS_LABEL[row.status].label },
                   { header: "State", value: (row: OrganisationRow) => row.state ?? "" },
                   { header: "Created", value: (row: OrganisationRow) => formatDate(row.createdAt) },
                 ],
@@ -132,7 +125,6 @@ export default function SuperAdminDashboardPage() {
             className="cpc-btn cpc-btn-ghost cpc-btn-sm"
             onClick={() => {
               setPeriodId("last-12");
-              setStatus("all");
             }}
           >
             Reset
@@ -151,18 +143,6 @@ export default function SuperAdminDashboardPage() {
             { value: "all", label: "All time" },
           ]}
         />
-        <SelectField
-          id="sa-status"
-          label="Organisation status"
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: "all", label: "All statuses" },
-            { value: "active", label: "Active" },
-            { value: "onboarding", label: "Onboarding" },
-            { value: "suspended", label: "Suspended" },
-          ]}
-        />
       </FilterBar>
 
       <KpiGrid>
@@ -171,17 +151,20 @@ export default function SuperAdminDashboardPage() {
           href="/dashboard/super-admin/organisations"
           loading={loading}
           value={formatNumber(rows.length)}
-          hint={`${count("active")} active · ${count("onboarding")} onboarding · ${count("suspended")} suspended`}
+          hint="on Yexoria"
         />
         <Kpi
           label="Admins"
           href="/dashboard/super-admin/admins"
           loading={loading}
           value={formatNumber(adminList.length)}
-          hint={`${adminList.length - pendingAdmins} active · ${pendingAdmins} invite pending`}
+          hint={`across ${formatNumber(withAdmin)} organisations`}
         />
         <Kpi label="Accountants" loading={loading} value={pending(totals?.accountants)} hint={pendingHint("across all organisations")} />
         <Kpi label="Relationship managers" loading={loading} value={pending(totals?.rms)} hint={pendingHint("leading accountant teams")} />
+      </KpiGrid>
+
+      <KpiGrid>
         <Kpi
           label="Clients"
           loading={loading}
@@ -253,7 +236,6 @@ export default function SuperAdminDashboardPage() {
                 columns: [
                   { header: "Organisation", value: (row: OrganisationRow) => row.name },
                   { header: "Admin", value: (row: OrganisationRow) => currentAdmin(row)?.name ?? "" },
-                  { header: "Status", value: (row: OrganisationRow) => ORG_STATUS_LABEL[row.status].label },
                   { header: "Accountants", value: (row: OrganisationRow) => orgMetrics(row.id)?.accountants },
                   { header: "RMs", value: (row: OrganisationRow) => orgMetrics(row.id)?.rms },
                   { header: "Clients", value: (row: OrganisationRow) => orgMetrics(row.id)?.clients },
@@ -290,23 +272,11 @@ export default function SuperAdminDashboardPage() {
               cell: (row) => {
                 const admin = currentAdmin(row);
                 return admin ? (
-                  <span>
-                    {admin.name || admin.email} {isPendingStatus(admin.status) ? <span className="cpc-muted">(invited)</span> : null}
-                  </span>
+                  <span>{admin.name || admin.email}</span>
                 ) : (
                   <span className="cpc-muted">—</span>
                 );
               },
-            },
-            {
-              id: "status",
-              header: "Status",
-              cell: (row) => (
-                <Badge tone={ORG_STATUS_LABEL[row.status].tone} dot>
-                  {ORG_STATUS_LABEL[row.status].label}
-                </Badge>
-              ),
-              sortValue: (row) => row.status,
             },
             { id: "acc", header: "Accountants", align: "right", cell: (row) => formatNumber(orgMetrics(row.id)?.accountants), sortValue: (row) => orgMetrics(row.id)?.accountants ?? 0 },
             { id: "rms", header: "RMs", align: "right", cell: (row) => formatNumber(orgMetrics(row.id)?.rms), sortValue: (row) => orgMetrics(row.id)?.rms ?? 0 },
@@ -319,44 +289,52 @@ export default function SuperAdminDashboardPage() {
               cell: (row) => <span className="cpc-strong">{formatCompactMoney(orgMetrics(row.id)?.equity)}</span>,
               sortValue: (row) => orgMetrics(row.id)?.equity ?? 0,
             },
-            {
-              id: "share",
-              header: "Clients share",
-              cell: (row) => {
-                const clients = orgMetrics(row.id)?.clients;
-                return clients != null && totals?.clients ? (
-                  <Meter value={clients / totals.clients} color="#2e387a" />
-                ) : (
-                  <span className="cpc-muted">—</span>
-                );
-              },
-            },
           ]}
         />
       </Card>
 
-      <Card title="Recent admin changes" actions={<Link className="cpc-link" href="/dashboard/super-admin/admins">All admins →</Link>}>
-        {loading ? (
-          <p className="cpc-muted cpc-small">Loading…</p>
-        ) : recent.length === 0 ? (
-          <p className="cpc-muted cpc-small">No admin changes in this period.</p>
-        ) : (
-          <div className="cpc-list">
-            {recent.map((admin) => (
-              <div key={admin.id} className="cpc-list-row">
-                <div>
-                  <span className="cpc-strong">{admin.organizationName || "No organisation"}</span>{" "}
-                  <span className="cpc-muted">· admin {isPendingStatus(admin.status) ? "invited" : "active"}</span>
-                  <div className="cpc-person-sub">
-                    {admin.name || admin.email}
-                    {isPendingStatus(admin.status) ? " · invite sent, not yet accepted" : ""}
-                  </div>
-                </div>
-                <span className="cpc-small cpc-muted cpc-num">{formatDate(admin.createdAt)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+      <Card
+        flush
+        title="Recent admin changes"
+        meta={`Who took over as admin · ${period.label.toLowerCase()}`}
+        actions={<Link className="cpc-link" href="/dashboard/super-admin/admins">All admins →</Link>}
+      >
+        <DataTable<AdminChange>
+          caption="Recent admin changes"
+          loading={loading}
+          rows={recent}
+          rowKey={(change) => change.id}
+          initialSort={{ id: "date", direction: "desc" }}
+          empty={<EmptyState title="No admin changes in this period" />}
+          columns={[
+            {
+              id: "org",
+              header: "Organisation",
+              cell: (change) => <Person name={change.orgName} href={`/dashboard/super-admin/organisations/${encodeURIComponent(change.orgId)}`} />,
+              sortValue: (change) => change.orgName,
+            },
+            {
+              id: "from",
+              header: "Previous admin",
+              cell: (change) =>
+                change.from ? <Person name={change.from.name || change.from.email} sub={change.from.email} /> : <span className="cpc-muted">First admin</span>,
+            },
+            {
+              id: "to",
+              header: "New admin",
+              cell: (change) => <Person name={change.to.name || change.to.email} sub={change.to.email} />,
+              sortValue: (change) => change.to.name,
+            },
+            { id: "by", header: "Changed by", cell: (change) => <span className="cpc-muted">{change.to.invitedByEmail || "—"}</span> },
+            {
+              id: "date",
+              header: "Date",
+              align: "right",
+              cell: (change) => <span className="cpc-small cpc-num">{formatDate(change.at)}</span>,
+              sortValue: (change) => change.at ?? "",
+            },
+          ]}
+        />
       </Card>
 
       {inviteOpen && !inviteTarget ? (

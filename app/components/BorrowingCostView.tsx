@@ -20,6 +20,7 @@ import {
   orderBorrowingSubcategories,
 } from "@/src/lib/borrowingCost";
 import { buildBorrowingCostWorkbook } from "@/src/lib/borrowingCostWorkbook";
+import { localISODate } from "@/src/lib/dates";
 import {
   announceDropdownOpen,
   dropdownRegistryEvent,
@@ -622,7 +623,7 @@ export default function BorrowingCostView({
         transactionId: "",
         subcategoryId: null,
         amount: "",
-        date: new Date().toISOString().slice(0, 10),
+        date: localISODate(),
         description: "",
       },
     ]);

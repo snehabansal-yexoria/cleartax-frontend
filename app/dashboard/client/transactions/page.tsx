@@ -21,6 +21,7 @@ import type {
   CoreTransactionListItem,
   CoreTransactionTotals,
 } from "@/src/lib/coreApi";
+import { formatDateAU, localISODate } from "@/src/lib/dates";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -624,8 +625,8 @@ function ClientTransactionsContent() {
   const today = new Date();
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  const todayStr = today.toISOString().split('T')[0];
-  const yesterdayStr = yesterday.toISOString().split('T')[0];
+  const todayStr = localISODate(today);
+  const yesterdayStr = localISODate(yesterday);
 
   const listData = transactions.map(toListRow);
 
@@ -638,14 +639,14 @@ function ClientTransactionsContent() {
     const d = new Date(raw);
     if (Number.isNaN(d.getTime())) return raw;
 
-    const dayStr = d.toISOString().split('T')[0];
+    const dayStr = localISODate(d);
     const time = d.toLocaleTimeString("en-AU", {
       hour: "numeric",
       minute: "2-digit",
     });
     if (dayStr === todayStr) return `Today, ${time}`;
     if (dayStr === yesterdayStr) return `Yesterday, ${time}`;
-    return `${d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}, ${time}`;
+    return `${formatDateAU(d)}, ${time}`;
   };
 
   // The "To Be Reviewed" tab's rows — the API already returns only
@@ -689,12 +690,7 @@ function ClientTransactionsContent() {
 
   const formatDateGroupHeader = (dateStr: string) => {
     try {
-      const date = new Date(dateStr);
-      const formattedDate = date.toLocaleDateString("en-US", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      });
+      const formattedDate = formatDateAU(dateStr, dateStr);
 
       if (dateStr === todayStr) {
         return `Today - ${formattedDate}`;

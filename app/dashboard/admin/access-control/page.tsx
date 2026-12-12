@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getSession } from "@/src/lib/session";
 import { requestPasswordReset } from "@/src/lib/auth";
+import { formatDateAU, formatTimeAU } from "@/src/lib/dates";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -118,10 +119,10 @@ const dayLabel = (date: Date) => {
   const diff = Math.round((start(NOW) - start(date)) / 86_400_000);
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
-  return date.toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+  return formatDateAU(date);
 };
 const formatWhen = (date: Date | null) =>
-  date ? `${dayLabel(date)}, ${date.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }).toLowerCase()}` : "Never";
+  date ? `${dayLabel(date)}, ${formatTimeAU(date)}` : "Never";
 
 const daysSince = (date: Date | null) => (date ? (NOW.getTime() - date.getTime()) / 86_400_000 : Infinity);
 
@@ -161,7 +162,7 @@ export default function AdminAccessControlPage() {
   const [tab, setTab] = useState<Kind>("accountant");
   const [query, setQuery] = useState("");
   const [accessFilter, setAccessFilter] = useState<"all" | Access>("all");
-  const [lastFilter, setLastFilter] = useState<"any" | "today" | "7d" | "30d+" | "never">("any");
+  const [lastFilter, setLastFilter] = useState<"any" | "7d" | "never">("any");
   const [accountantFilter, setAccountantFilter] = useState("all");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [moveTo, setMoveTo] = useState("");
@@ -224,8 +225,6 @@ export default function AdminAccessControlPage() {
   const accountants = people.filter((person) => person.kind === "accountant");
   const clients = people.filter((person) => person.kind === "client");
   const count = (list: Person[], access: Access) => list.filter((person) => person.access === access).length;
-  const signedInToday = people.filter((person) => person.access === "Has access" && person.lastIn && dayLabel(person.lastIn) === "Today");
-  const stale = people.filter((person) => person.access === "Has access" && daysSince(person.lastIn) > 30);
 
   const accountantNames = useMemo(
     () => [...new Set(clients.map((client) => client.link).filter((name) => name && name !== "—" && name !== "Unassigned"))].sort(),
@@ -240,9 +239,7 @@ export default function AdminAccessControlPage() {
       if (accessFilter !== "all" && person.access !== accessFilter) return false;
       if (tab === "client" && accountantFilter !== "all" && person.link !== accountantFilter) return false;
       const age = daysSince(person.lastIn);
-      if (lastFilter === "today" && !(person.lastIn && dayLabel(person.lastIn) === "Today")) return false;
       if (lastFilter === "7d" && age > 7) return false;
-      if (lastFilter === "30d+" && !(age > 30 && person.lastIn)) return false;
       if (lastFilter === "never" && person.lastIn) return false;
       return true;
     });
@@ -289,9 +286,9 @@ export default function AdminAccessControlPage() {
   }
 
   function exportCsv() {
-    const header = [tab === "accountant" ? "Accountant" : "Client", "Email", tab === "accountant" ? "Clients" : "Accountant", "Access", "Last sign-in", "Last sign-out", "Sign-ins (30 days)"];
+    const header = [tab === "accountant" ? "Accountant" : "Client", "Email", tab === "accountant" ? "Clients" : "Accountant", "Access", "Last sign-in"];
     const lines = rows.map((person) =>
-      [person.name, person.email, person.link, person.access, formatWhen(person.lastIn), person.lastOut ? formatWhen(person.lastOut) : "—", person.signIns].map(csvCell).join(","),
+      [person.name, person.email, person.link, person.access, formatWhen(person.lastIn)].map(csvCell).join(","),
     );
     const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -302,23 +299,9 @@ export default function AdminAccessControlPage() {
     URL.revokeObjectURL(url);
   }
 
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  const kinds = (list: Person[]) =>
-    `${plural(list.filter((p) => p.kind === "accountant").length, "accountant")} · ${plural(list.filter((p) => p.kind === "client").length, "client")}`;
-
   const kpis = [
     { label: "Accountants", value: accountants.length, sub: `${count(accountants, "Has access")} with access · ${count(accountants, "Invited")} invited · ${count(accountants, "Access removed")} removed` },
     { label: "Clients", value: clients.length, sub: `${count(clients, "Has access")} with access · ${count(clients, "Invited")} invited · ${count(clients, "Access removed")} removed` },
-    {
-      label: "Signed in today",
-      value: signedInToday.length,
-      sub: kinds(signedInToday),
-    },
-    {
-      label: "Not signed in for 30+ days",
-      value: stale.length,
-      sub: kinds(stale),
-    },
   ];
 
   const tabs: { id: Kind; label: string; total: number }[] = [
@@ -337,7 +320,7 @@ export default function AdminAccessControlPage() {
         <div>
           <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Access control</h1>
           <p className="text-sm text-slate-500 mt-1.5">
-            Who can sign in to your organisation, when they last signed in and out. Reset a password or remove someone&apos;s access.
+            Who can sign in to your organisation and when they last signed in. Reset a password or remove someone&apos;s access.
           </p>
         </div>
         <button
@@ -353,7 +336,7 @@ export default function AdminAccessControlPage() {
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         {kpis.map((kpi) => (
           <div key={kpi.label} className={`${cardClass} p-6 transition hover:shadow-md hover:translate-y-[-2px] duration-200`}>
             <p className="!text-[11.5px] font-bold text-slate-400 uppercase tracking-wider font-sans">{kpi.label}</p>
@@ -411,9 +394,7 @@ export default function AdminAccessControlPage() {
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Last sign-in</span>
             <select className={selectClass} value={lastFilter} onChange={(event) => setLastFilter(event.target.value as typeof lastFilter)}>
               <option value="any">Any time</option>
-              <option value="today">Today</option>
               <option value="7d">Last 7 days</option>
-              <option value="30d+">Over 30 days ago</option>
               <option value="never">Never</option>
             </select>
           </label>
@@ -436,19 +417,18 @@ export default function AdminAccessControlPage() {
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-100">
-                {[tab === "accountant" ? "Accountant" : "Client", tab === "accountant" ? "Clients" : "Accountant", "Access", "Last sign-in", "Last sign-out"].map((label) => (
+                {[tab === "accountant" ? "Accountant" : "Client", tab === "accountant" ? "Clients" : "Accountant", "Access", "Last sign-in"].map((label) => (
                   <th key={label} className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider font-sans">
                     {label}
                   </th>
                 ))}
-                <th className="py-4 px-6 text-[10px] font-bold text-slate-400 uppercase tracking-wider font-sans text-right">Sign-ins (30 days)</th>
                 <th className="py-4 px-6" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-sm font-medium text-slate-400">
+                  <td colSpan={5} className="py-8 text-center text-sm font-medium text-slate-400">
                     No {tab === "accountant" ? "accountants" : "clients"} match these filters.
                   </td>
                 </tr>
@@ -474,8 +454,6 @@ export default function AdminAccessControlPage() {
                       </span>
                     </td>
                     <td className="py-3 px-6 text-[13px] text-slate-700 whitespace-nowrap">{formatWhen(person.lastIn)}</td>
-                    <td className="py-3 px-6 text-[13px] text-slate-400 whitespace-nowrap">{person.lastOut ? formatWhen(person.lastOut) : "—"}</td>
-                    <td className="py-3 px-6 text-[13px] text-slate-700 text-right tabular-nums">{person.signIns}</td>
                     <td className="py-3 px-6">
                       <div className="flex items-center justify-end gap-2">
                         {person.access === "Has access" ? (

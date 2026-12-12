@@ -1,231 +1,374 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
+import { useState } from "react";
+import ConsoleScope from "../_components/ConsoleScope";
+import { DataTable } from "../../_console/components/DataTable";
+import { ExportMenu } from "../../_console/components/ExportMenu";
+import {
+  Badge,
+  BarList,
+  Card,
+  EmptyState,
+  FilterBar,
+  Kpi,
+  KpiGrid,
+  PageHeader,
+  Presets,
+  SearchField,
+  SelectField,
+} from "../../_console/components/ui";
+import { formatNumber } from "../../_console/lib/format";
+import { ACCOUNTANTS, PROPERTY_STATUSES, PROPERTY_TYPES, exactMoney, money, reportData, type ReportProperty } from "../_lib/reportData";
 
-// ============================================================================
-// Types & Interfaces
-// ============================================================================
+type ClientPortfolio = {
+  id: string;
+  name: string;
+  accountant: string;
+  properties: number;
+  value: number;
+  loan: number;
+  statuses: [string, number][];
+  largest: ReportProperty;
+};
 
-interface PropertyTypeItem {
-  type: string;
-  amount: string;
-  countText: string;
-}
-
-interface OwnershipStructureItem {
-  label: string;
-  countText: string;
-  percentText: string;
-  isAverage?: boolean;
-}
-
-// ============================================================================
-// Baseline Mock Data Matching the Image
-// ============================================================================
-
-const DEFAULT_PROPERTY_TYPES: PropertyTypeItem[] = [
-  { type: "Residential", amount: "$61.4M", countText: "142 properties" },
-  { type: "Commercial", amount: "$22.8M", countText: "38 properties" },
-  { type: "Vacant land", amount: "$6.1M", countText: "24 properties" },
-  { type: "Under construction", amount: "$3.9M", countText: "14 properties" },
-];
-
-const DEFAULT_OWNERSHIP_STRUCTURE: OwnershipStructureItem[] = [
-  { label: "Sole ownership", countText: "88 properties", percentText: "" },
-  { label: "Linked to trust", countText: "94", percentText: "43%" },
-  { label: "Linked to SMSF", countText: "42", percentText: "19%" },
-  { label: "Avg owners per property", countText: "1.8", percentText: "", isAverage: true },
-];
-
-// ============================================================================
-// Main Component
-// ============================================================================
+const STATUS_TONE: Record<string, "green" | "gray" | "blue" | "amber" | "purple" | "red"> = {
+  Rented: "green",
+  Vacant: "gray",
+  "Self-occupied": "blue",
+  "Available for rent": "amber",
+  "Under renovation": "purple",
+  "Listed for sale": "red",
+};
 
 export default function PropertiesReportPage() {
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { properties, clients } = reportData();
+  const [chartBy, setChartBy] = useState<"client" | "property">("client");
+  const [query, setQuery] = useState("");
+  const [client, setClient] = useState("all");
+  const [accountant, setAccountant] = useState("all");
+  const [type, setType] = useState("all");
+  const [status, setStatus] = useState("all");
 
-  // Dynamic State Hooks
-  const [summary, setSummary] = useState({
-    totalProperties: "218",
-    totalMarketValue: "$94.2M",
-    withDepreciationCount: "134",
-    withDepreciationPercentText: "61% of all",
-    coOwnedCount: "130",
-    coOwnedText: "Multiple owners",
-  });
-  const [byPropertyType, setByPropertyType] = useState<PropertyTypeItem[]>(DEFAULT_PROPERTY_TYPES);
-  const [ownershipStructure, setOwnershipStructure] = useState<OwnershipStructureItem[]>(DEFAULT_OWNERSHIP_STRUCTURE);
+  const totalValue = properties.reduce((sum, p) => sum + p.value, 0);
 
-  // Trigger Toast Notification Helper
-  const showToast = (message: string) => {
-    setToastMessage(message);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3000);
-  };
+  // One row per client: how much property they hold, highest first.
+  const byClient: ClientPortfolio[] = clients
+    .map((c) => {
+      const own = properties.filter((p) => p.clientId === c.id);
+      return {
+        id: c.id,
+        name: c.name,
+        accountant: c.accountant,
+        properties: own.length,
+        value: own.reduce((sum, p) => sum + p.value, 0),
+        loan: own.reduce((sum, p) => sum + p.loan, 0),
+        statuses: PROPERTY_STATUSES.map((status) => [status, own.filter((p) => p.status === status).length] as [string, number]).filter(([, n]) => n > 0),
+        largest: [...own].sort((a, b) => b.value - a.value)[0],
+      };
+    })
+    .filter((row) => row.properties > 0)
+    .sort((a, b) => b.value - a.value);
 
+  const byType = PROPERTY_TYPES.map((t) => {
+    const list = properties.filter((p) => p.type === t);
+    return { type: t, count: list.length, value: list.reduce((sum, p) => sum + p.value, 0) };
+  }).sort((a, b) => b.value - a.value);
 
+  const visible = (() => {
+    const needle = query.trim().toLowerCase();
+    return properties.filter((p) => {
+      if (client !== "all" && p.clientId !== client) return false;
+      if (accountant !== "all" && p.accountant !== accountant) return false;
+      if (type !== "all" && p.type !== type) return false;
+      if (status !== "all" && p.status !== status) return false;
+      if (needle && !`${p.address} ${p.suburb} ${p.client} ${p.entity}`.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  })();
 
-  // CSV Export Trigger
-  const handleExportCSV = () => {
-    showToast("Generating properties report spreadsheet...");
-
-    setTimeout(() => {
-      const csvRows = [
-        ["Yexoria - Properties Report Summary", "Period: FY 2025-26"],
-        ["Total Properties", summary.totalProperties],
-        ["Total Market Value", summary.totalMarketValue],
-        ["With Depreciation", `${summary.withDepreciationCount} (${summary.withDepreciationPercentText})`],
-        ["Co-owned", `${summary.coOwnedCount} (${summary.coOwnedText})`],
-        [],
-        ["BY PROPERTY TYPE"],
-        ["Property Type", "Market Value", "Volume"],
-        ...byPropertyType.map((item) => [item.type, item.amount, item.countText]),
-        [],
-        ["OWNERSHIP STRUCTURE"],
-        ["Ownership Category", "Value/Count", "Percentage"],
-        ...ownershipStructure.map((item) => [item.label, item.countText, item.percentText || "—"]),
-      ];
-
-      const csvContent =
-        "data:text/csv;charset=utf-8," +
-        csvRows.map((e) => e.map((val) => `"${val}"`).join(",")).join("\n");
-
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", "Yexoria_Properties_Report_FY25-26.csv");
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      showToast("Spreadsheet downloaded successfully!");
-    }, 1000);
-  };
+  const filtersOn = query || client !== "all" || accountant !== "all" || type !== "all" || status !== "all";
+  const chartRows =
+    chartBy === "client"
+      ? byClient.map((row) => ({
+          key: row.id,
+          label: row.name,
+          value: row.value,
+          display: (
+            <>
+              <strong>{money(row.value)}</strong> <span>· {row.properties} properties</span>
+            </>
+          ),
+        }))
+      : [...properties]
+          .sort((a, b) => b.value - a.value)
+          .map((p) => ({
+            key: p.id,
+            label: `${p.address}, ${p.suburb}`,
+            value: p.value,
+            display: (
+              <>
+                <strong>{money(p.value)}</strong> <span>· {p.client}</span>
+              </>
+            ),
+          }));
 
   return (
-    <div className="w-full max-w-[1280px] mx-auto px-6 py-6 transition-all duration-300 ease-in-out">
+    <ConsoleScope>
+      <PageHeader
+        title="Properties"
+        subtitle={`${formatNumber(properties.length)} properties across ${formatNumber(byClient.length)} clients`}
+        actions={
+          <ExportMenu<ReportProperty>
+            build={() => ({
+              title: "Properties",
+              filename: "properties",
+              columns: [
+                { header: "Client", value: (p) => p.client },
+                { header: "Address", value: (p) => `${p.address}, ${p.suburb} ${p.state}` },
+                { header: "Type", value: (p) => p.type },
+                { header: "Status", value: (p) => p.status },
+                { header: "Entity", value: (p) => p.entity },
+                { header: "Accountant", value: (p) => p.accountant },
+                { header: "Market value", value: (p) => p.value },
+                { header: "Loan", value: (p) => p.loan },
+                { header: "Equity", value: (p) => p.value - p.loan },
+              ],
+              rows: visible,
+            })}
+          />
+        }
+      />
 
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#0f172a] text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 animate-fadeIn">
-          <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-          </svg>
-          <span>{toastMessage}</span>
-        </div>
-      )}
+      <KpiGrid>
+        <Kpi
+          label="Total properties"
+          value={formatNumber(properties.length)}
+          hint={`${formatNumber(properties.filter((p) => p.status === "Rented").length)} rented`}
+        />
+        <Kpi
+          label="Total market value"
+          value={money(totalValue)}
+          hint={`${money(totalValue / Math.max(1, properties.length))} average per property`}
+        />
+      </KpiGrid>
 
+      <div className="cpc-grid-2">
+        <Card
+          title="Property portfolio, highest to lowest"
+          meta={chartBy === "client" ? "Market value held by each client" : "Market value of each property"}
+          actions={
+            <Presets
+              label="Chart by"
+              value={chartBy}
+              onChange={setChartBy}
+              items={[
+                { id: "client", label: "By client" },
+                { id: "property", label: "By property" },
+              ]}
+            />
+          }
+        >
+          <BarList labelWidth="12em" limit={8} rows={chartRows} />
+        </Card>
 
-      {/* Section Header with Actions */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 select-none">
-        <div>
-          <h2 className="text-[20px] text-[#0f172a] tracking-tight mb-0.5 font-medium">Property report</h2>
-          <p className="text-[12.5px] text-[#64748b] font-normal leading-normal">
-            {summary.totalProperties} properties across 84 clients
-          </p>
-        </div>
+        <Card title="By property type">
+          <BarList
+            labelWidth="10.5em"
+            color="var(--cpc-navy-2)"
+            rows={byType.map((row) => ({
+              key: row.type,
+              label: row.type,
+              value: row.value,
+              display: (
+                <>
+                  <strong>{money(row.value)}</strong> <span>· {row.count}</span>
+                </>
+              ),
+            }))}
+          />
+        </Card>
+      </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-2 h-9 px-4 bg-white border border-slate-200 rounded-lg text-[13px] font-medium text-slate-700 hover:bg-slate-50 transition cursor-pointer select-none"
+      <Card flush title="Clients and their properties" meta="Highest portfolio first">
+        <DataTable<ClientPortfolio>
+          caption="Clients and their properties"
+          rows={byClient}
+          rowKey={(row) => row.id}
+          pageSize={10}
+          initialSort={{ id: "value", direction: "desc" }}
+          columns={[
+            {
+              id: "client",
+              header: "Client",
+              cell: (row) => (
+                <button
+                  type="button"
+                  className="cpc-link cpc-strong"
+                  style={{ background: "none", border: 0, padding: 0, cursor: "pointer", textAlign: "left" }}
+                  onClick={() => {
+                    setClient(row.id);
+                    document.getElementById("all-properties")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                >
+                  {row.name}
+                </button>
+              ),
+              sortValue: (row) => row.name,
+            },
+            {
+              id: "acc",
+              header: "Accountant",
+              cell: (row) => <span className="cpc-muted">{row.accountant}</span>,
+              sortValue: (row) => row.accountant,
+            },
+            {
+              id: "props",
+              header: "Properties",
+              align: "right",
+              cell: (row) => <span className="cpc-num">{row.properties}</span>,
+              sortValue: (row) => row.properties,
+            },
+            {
+              id: "status",
+              header: "Status",
+              wrap: true,
+              cell: (row) => (
+                <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "0.3em" }}>
+                  {row.statuses.map(([status, n]) => (
+                    <Badge key={status} tone={STATUS_TONE[status] ?? "gray"}>
+                      {n} {status.toLowerCase()}
+                    </Badge>
+                  ))}
+                </span>
+              ),
+            },
+            {
+              id: "largest",
+              header: "Largest property",
+              cell: (row) => <span className="cpc-muted">{`${row.largest.address}, ${row.largest.suburb}`}</span>,
+            },
+            {
+              id: "loan",
+              header: "Loans",
+              align: "right",
+              cell: (row) => <span className="cpc-num">{money(row.loan)}</span>,
+              sortValue: (row) => row.loan,
+            },
+            {
+              id: "value",
+              header: "Portfolio value",
+              align: "right",
+              cell: (row) => <span className="cpc-num cpc-strong">{money(row.value)}</span>,
+              sortValue: (row) => row.value,
+            },
+          ]}
+        />
+      </Card>
+
+      <Card flush id="all-properties" title="All properties" meta={`${formatNumber(visible.length)} of ${formatNumber(properties.length)} shown`}>
+        <FilterBar flat
+            end={
+              filtersOn ? (
+                <button
+                  type="button"
+                  className="cpc-btn cpc-btn-sm"
+                  onClick={() => {
+                    setQuery("");
+                    setClient("all");
+                    setAccountant("all");
+                    setType("all");
+                    setStatus("all");
+                  }}
+                >
+                  Clear filters
+                </button>
+              ) : null
+            }
           >
-            <svg className="w-4 h-4 stroke-[2]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            <span>Export</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Summary Metrics Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6 select-none">
-
-        {/* Card 1: Total Properties */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#64748b] tracking-wider uppercase block mb-3">Total properties</span>
-            <h3 className="text-[34px] font-medium text-[#0f172a] leading-none mb-2 tracking-tight">{summary.totalProperties}</h3>
-          </div>
-          <div className="h-4" />
-        </div>
-
-        {/* Card 2: Total Market Value */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#64748b] tracking-wider uppercase block mb-3">Total market value</span>
-            <h3 className="text-[34px] font-medium text-[#0f172a] leading-none mb-2 tracking-tight">{summary.totalMarketValue}</h3>
-          </div>
-          <div className="h-4" />
-        </div>
-
-        {/* Card 3: With Depreciation */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#64748b] tracking-wider uppercase block mb-3">With depreciation</span>
-            <h3 className="text-[34px] font-medium text-[#0f172a] leading-none mb-2 tracking-tight">{summary.withDepreciationCount}</h3>
-          </div>
-          <span className="text-[12.5px] text-[#64748b] font-normal">{summary.withDepreciationPercentText}</span>
-        </div>
-
-        {/* Card 4: Co-owned */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] font-medium text-[#64748b] tracking-wider uppercase block mb-3">Co-owned</span>
-            <h3 className="text-[34px] font-medium text-[#0f172a] leading-none mb-2 tracking-tight">{summary.coOwnedCount}</h3>
-          </div>
-          <span className="text-[12.5px] text-[#64748b] font-normal">{summary.coOwnedText}</span>
-        </div>
-
-      </div>
-
-      {/* Main Breakdown Cards Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8 select-none">
-
-        {/* Left Side: By Property Type Card */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div className="w-full">
-            <h3 className="text-[15px] font-semibold text-[#0f172a] mb-6">By property type</h3>
-
-            <div className="space-y-4">
-              {byPropertyType.map((item) => (
-                <div key={item.type} className="flex justify-between items-center py-1">
-                  <span className="text-[13.5px] text-[#475569] font-normal">{item.type}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13.5px] text-[#0f172a] font-semibold">{item.amount}</span>
-                    <span className="text-[12.5px] text-[#94a3b8] font-normal">{item.countText}</span>
+            <SearchField id="pr-q" value={query} onChange={setQuery} placeholder="Address, client or entity" />
+            <SelectField
+              id="pr-client"
+              label="Client"
+              value={client}
+              onChange={setClient}
+              options={[{ value: "all", label: "All clients" }, ...byClient.map((row) => ({ value: row.id, label: row.name }))]}
+            />
+            <SelectField
+              id="pr-acc"
+              label="Accountant"
+              value={accountant}
+              onChange={setAccountant}
+              options={[{ value: "all", label: "All accountants" }, ...ACCOUNTANTS.map((value) => ({ value, label: value }))]}
+            />
+            <SelectField
+              id="pr-type"
+              label="Type"
+              value={type}
+              onChange={setType}
+              options={[{ value: "all", label: "All types" }, ...PROPERTY_TYPES.map((value) => ({ value, label: value }))]}
+            />
+            <SelectField
+              id="pr-status"
+              label="Status"
+              value={status}
+              onChange={setStatus}
+              options={[{ value: "all", label: "All statuses" }, ...PROPERTY_STATUSES.map((value) => ({ value, label: value }))]}
+            />
+          </FilterBar>
+        <DataTable<ReportProperty>
+          caption="All properties"
+          rows={visible}
+          rowKey={(p) => p.id}
+          pageSize={10}
+          initialSort={{ id: "value", direction: "desc" }}
+          empty={<EmptyState title="No properties match these filters" />}
+          columns={[
+            {
+              id: "address",
+              header: "Property",
+              cell: (p) => (
+                <div>
+                  <div className="cpc-strong">{p.address}</div>
+                  <div className="cpc-person-sub">
+                    {p.suburb} {p.state}
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Right Side: Ownership Structure Card */}
-        <div className="bg-white border border-[#eaecf0] rounded-xl p-6 shadow-sm flex flex-col justify-between">
-          <div className="w-full">
-            <h3 className="text-[15px] font-semibold text-[#0f172a] mb-6">Ownership structure</h3>
-
-            <div className="space-y-4">
-              {ownershipStructure.map((item) => (
-                <div key={item.label} className="flex justify-between items-center py-1">
-                  <span className="text-[13.5px] text-[#475569] font-normal">{item.label}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13.5px] text-[#0f172a] font-semibold">{item.countText}</span>
-                    {item.percentText && (
-                      <span className="text-[12.5px] text-[#94a3b8] font-normal">{item.percentText}</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-    </div>
+              ),
+              sortValue: (p) => p.address,
+            },
+            { id: "client", header: "Client", cell: (p) => p.client, sortValue: (p) => p.client },
+            { id: "entity", header: "Entity", cell: (p) => <span className="cpc-muted">{p.entity}</span>, sortValue: (p) => p.entity },
+            { id: "type", header: "Type", cell: (p) => p.type, sortValue: (p) => p.type },
+            {
+              id: "status",
+              header: "Status",
+              cell: (p) => <Badge tone={STATUS_TONE[p.status] ?? "gray"}>{p.status}</Badge>,
+              sortValue: (p) => p.status,
+            },
+            {
+              id: "value",
+              header: "Market value",
+              align: "right",
+              cell: (p) => <span className="cpc-num cpc-strong">{exactMoney(p.value)}</span>,
+              sortValue: (p) => p.value,
+            },
+            {
+              id: "loan",
+              header: "Loan",
+              align: "right",
+              cell: (p) => <span className="cpc-num">{exactMoney(p.loan)}</span>,
+              sortValue: (p) => p.loan,
+            },
+            {
+              id: "equity",
+              header: "Equity",
+              align: "right",
+              cell: (p) => <span className="cpc-num">{exactMoney(p.value - p.loan)}</span>,
+              sortValue: (p) => p.value - p.loan,
+            },
+          ]}
+        />
+      </Card>
+    </ConsoleScope>
   );
 }

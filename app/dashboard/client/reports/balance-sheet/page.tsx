@@ -107,7 +107,7 @@ export default function ClientBalanceSheetReportPage() {
             <Link className="cp-back" href={CLIENT_REPORTS_PATH}>
               ← All reports
             </Link>
-            <div className="cp-eyebrow">Clear Portfolio · Client portal · Reports</div>
+            <div className="cp-eyebrow">Yexoria · Client portal · Reports</div>
             <h1>Balance Sheet</h1>
           </div>
           <div className="cp-controls">

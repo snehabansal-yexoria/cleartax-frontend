@@ -7,7 +7,7 @@ import { useTheme } from "next-themes";
 
 import { parseCsv } from "@/src/lib/csv";
 import { getSession } from "@/src/lib/session";
-import { formatCurrency, formatTransactionCurrency } from "@/src/lib/currency";
+import { formatAmountAU, formatCurrency, formatTransactionCurrency } from "@/src/lib/currency";
 import {
   TRANSACTION_TYPE_OPTIONS,
   TRANSACTION_TYPE_ENTRY_OPTIONS,
@@ -75,6 +75,19 @@ import {
   dropdownRegistryEvent,
   isDropdownRegistryEvent,
 } from "@/src/lib/dropdownRegistry";
+import { displayDateAU, financialYearWarning, formatDateAU } from "@/src/lib/dates";
+import AccountantUpcomingPayments from "@/app/components/upcoming-payments/AccountantUpcomingPayments";
+import { getIdToken as getAuthIdToken } from "@/src/lib/authToken";
+import { PaySheet, type Mode as PaySheetMode } from "@/app/components/upcoming-payments/PaySheet";
+import {
+  daysUntil,
+  isOpenReminder,
+  reminderFromRow,
+  type Row as ReminderRow,
+  type UpcomingPayment,
+} from "@/app/components/upcoming-payments/upcomingPaymentsApi";
+import { useRegularPaymentAuto } from "@/src/lib/useRegularPaymentAuto";
+import { REGULAR_FREQUENCIES, type RegularFrequency } from "@/src/lib/regularPayments";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -465,13 +478,7 @@ function getLocalDateString() {
 
 function formatInvoiceDate(value: string) {
   if (!value) return "—";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString("en-AU", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return formatDateAU(value, value);
 }
 
 // "Date submitted" is when the transaction was created in Clear, not the date
@@ -1577,7 +1584,7 @@ function TransactionDetailPopup({
       0,
     );
     if (isSplit && !allBlank && Math.abs(splitTotal - grossNum) >= 0.01) {
-      setEditError(`Split amounts must total ${grossNum.toFixed(2)}.`);
+      setEditError(`Split amounts must total ${formatAmountAU(grossNum)}.`);
       return;
     }
     if (
@@ -2087,6 +2094,11 @@ function TransactionDetailPopup({
                         <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
                       </svg>
                       {invoiceDateError}
+                    </p>
+                  )}
+                  {!showDateError && financialYearWarning(invoiceDate) && (
+                    <p role="status" style={{ marginTop: "4px", color: "#92400e", fontSize: "12px", fontWeight: 600 }}>
+                      ⚠ {financialYearWarning(invoiceDate)}
                     </p>
                   )}
                 </label>
@@ -3233,6 +3245,7 @@ function TransactionTable({
   onView,
   onEdit,
   onDelete,
+  onMarkPaid,
   disabled = false,
   disabledReason,
   sortHandlers,
@@ -3248,6 +3261,8 @@ function TransactionTable({
   onView: (row: DisplayTransactionRow) => void;
   onEdit: (row: DisplayTransactionRow) => void;
   onDelete: (row: DisplayTransactionRow) => void;
+  /** Accountant pages only: shown on rows that are an open payment reminder. */
+  onMarkPaid?: (row: DisplayTransactionRow) => void;
   disabled?: boolean;
   disabledReason?: string;
   sortHandlers?: SortHandlers;
@@ -3471,6 +3486,20 @@ function TransactionTable({
                     </td>
                     <td>
                       <div className="transaction-action-set">
+                        {onMarkPaid && isOpenReminder(row) ? (
+                          <button
+                            type="button"
+                            aria-label="Mark as paid"
+                            title="Mark as paid"
+                            disabled={disabled}
+                            style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+                            onClick={() => onMarkPaid(row)}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           aria-label={`Edit ${row.id}`}
@@ -3641,6 +3670,7 @@ function PropertyTransactionTable({
   onView,
   onEdit,
   onDelete,
+  onMarkPaid,
   disabled = false,
   disabledReason,
   sortHandlers,
@@ -3653,6 +3683,8 @@ function PropertyTransactionTable({
   onView: (row: DisplayTransactionRow) => void;
   onEdit: (row: DisplayTransactionRow) => void;
   onDelete: (row: DisplayTransactionRow) => void;
+  /** Accountant pages only: shown on rows that are an open payment reminder. */
+  onMarkPaid?: (row: DisplayTransactionRow) => void;
   disabled?: boolean;
   disabledReason?: string;
   sortHandlers?: SortHandlers;
@@ -3789,6 +3821,20 @@ function PropertyTransactionTable({
                     </td>
                     <td>
                       <div className="transaction-action-set">
+                        {onMarkPaid && isOpenReminder(displayRow) ? (
+                          <button
+                            type="button"
+                            aria-label="Mark as paid"
+                            title="Mark as paid"
+                            disabled={disabled}
+                            style={disabled ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+                            onClick={() => onMarkPaid(displayRow)}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           aria-label={`Edit ${row.transactionId}`}
@@ -4677,6 +4723,26 @@ export function AllTransactionsView({
   const [detailMode, setDetailMode] = useState<TransactionModalMode>("view");
   const [transactionToDelete, setTransactionToDelete] = useState<DisplayTransactionRow | null>(null);
   const contextKind = context.kind;
+  const [listVersion, setListVersion] = useState(0);
+  // The Upcoming payments alert (Mark as paid) belongs to the accountant's
+  // pages only; the client dashboard shows the same reminders read-only.
+  const showUpcomingPayments = pathname?.startsWith("/dashboard/accountant") ?? false;
+  // Mark as paid straight from a grid row (the same overlay as the alert).
+  const [paying, setPaying] = useState<{ item: UpcomingPayment; mode: PaySheetMode; token: string } | null>(null);
+  const [payToast, setPayToast] = useState("");
+  const openMarkPaid = useCallback(async (row: DisplayTransactionRow) => {
+    try {
+      const token = await getAuthIdToken();
+      setPaying({ item: reminderFromRow(row as unknown as ReminderRow), mode: "choose", token });
+    } catch {
+      setPayToast("Your session has expired. Sign in again.");
+    }
+  }, []);
+  useEffect(() => {
+    if (!payToast) return;
+    const t = window.setTimeout(() => setPayToast(""), 6000);
+    return () => window.clearTimeout(t);
+  }, [payToast]);
   const contextId =
     context.kind === "client"
       ? context.clientId
@@ -4800,7 +4866,9 @@ export function AllTransactionsView({
 
     load();
     return () => controller.abort();
-  }, [contextKind, pageQuery, scopedListPath]);
+    // listVersion: bumped when a payment is added from the Upcoming payments
+    // alert, so the new row shows without a page reload.
+  }, [contextKind, pageQuery, scopedListPath, listVersion]);
 
   // Facets drive the filter dropdowns and the tab badges. They deliberately
   // exclude the tab and the page, so both badges stay correct while a tab is
@@ -5393,6 +5461,58 @@ export function AllTransactionsView({
         </div>
       </div>
 
+      {showUpcomingPayments && (
+        <AccountantUpcomingPayments
+          scope={
+            context.kind === "client"
+              ? { clientId: context.clientId }
+              : context.kind === "entity"
+                ? { entityId: context.entityId }
+                : context.kind === "property"
+                  ? { propertyId: context.propertyId }
+                  : filters.client && filters.client !== "all"
+                    ? { clientId: filters.client }
+                    : {}
+          }
+          scopeLabel={
+            context.kind === "client"
+              ? "this client"
+              : context.kind === "entity"
+                ? "this entity"
+                : context.kind === "property"
+                  ? "this property"
+                  : filters.client && filters.client !== "all"
+                    ? "this client"
+                    : undefined
+          }
+          showClient={context.kind === "none" && !(filters.client && filters.client !== "all")}
+          addTransactionHref={addTransactionTargetHref}
+          onChanged={() => setListVersion((v) => v + 1)}
+          refreshKey={listVersion}
+        />
+      )}
+      {paying && (
+        <PaySheet
+          token={paying.token}
+          item={{ ...paying.item, days: daysUntil(paying.item.dueDate) }}
+          mode={paying.mode}
+          phone={false}
+          addTransactionHref={addTransactionTargetHref}
+          clientName={paying.item.clientName || undefined}
+          onMode={(mode) => setPaying((p) => (p ? { ...p, mode } : p))}
+          onClose={() => setPaying(null)}
+          onDone={(text) => {
+            setPaying(null);
+            setPayToast(text);
+            setListVersion((v) => v + 1);
+          }}
+        />
+      )}
+      {payToast && (
+        <div className="upd-toast" role="status">
+          {payToast}
+        </div>
+      )}
       <div className="transaction-tabs">
         <button
           type="button"
@@ -5623,6 +5743,7 @@ export function AllTransactionsView({
               onView={(row) => openTransactionDetail(row, "view")}
               onEdit={(row) => openTransactionDetail(row, "edit")}
               onDelete={(row) => deleteTransaction(row)}
+              onMarkPaid={showUpcomingPayments ? openMarkPaid : undefined}
               disabled={addTransactionDisabled}
               disabledReason={addTransactionDisabledReason}
               expandedRowIds={grain === "top" ? expandedRowIds : undefined}
@@ -5639,6 +5760,7 @@ export function AllTransactionsView({
               onView={(row) => openTransactionDetail(row, "view")}
               onEdit={(row) => openTransactionDetail(row, "edit")}
               onDelete={(row) => deleteTransaction(row)}
+              onMarkPaid={showUpcomingPayments ? openMarkPaid : undefined}
               disabled={addTransactionDisabled}
               disabledReason={addTransactionDisabledReason}
               // Expansion belongs to the Bills view only. In Tax lines the
@@ -7331,11 +7453,25 @@ export function AddTransactionView({
 
   const showDueDateError = !!dueDateError && (dueDateTouched || dueDateError !== "Due date is required.");
 
+  const selectedCategoryName = categories.find((c) => c.id === categoryId)?.name ?? "";
+  const regular = useRegularPaymentAuto({
+    type,
+    categoryName: selectedCategoryName,
+    invoiceDate,
+    isRegular: isRegularPayment,
+    setIsRegular: setIsRegularPayment,
+    dueDate,
+    setDueDate,
+  });
+
   // Auto-fill Alert Name based on Property and Subcategory
   useEffect(() => {
     if (!userEditedAlertName) {
       const propName = properties.find((p) => p.id === propertyId)?.name || "";
-      const subcatName = subcategories.find((s) => s.id === subcategoryId)?.name || "";
+      const subcatOnly = subcategories.find((s) => s.id === subcategoryId)?.name || "";
+      // "General" says nothing; name the alert after the category instead.
+      const subcatName =
+        subcatOnly && subcatOnly.toLowerCase() !== "general" ? subcatOnly : selectedCategoryName || subcatOnly;
       if (subcatName && propName) {
         setAlertName(`${subcatName} - ${propName}`);
       } else if (subcatName) {
@@ -7346,7 +7482,7 @@ export function AddTransactionView({
         setAlertName("");
       }
     }
-  }, [propertyId, subcategoryId, properties, subcategories, userEditedAlertName]);
+  }, [propertyId, subcategoryId, properties, subcategories, userEditedAlertName, selectedCategoryName]);
 
   // Whether this category actually offers a subcategory to choose. Mirrors
   // showSubcategorySelect further down, which cannot be referenced here — it is
@@ -7580,7 +7716,7 @@ export function AddTransactionView({
       data.reference && `Ref: ${data.reference}`,
       data.due_date &&
       /^\d{4}-\d{2}-\d{2}$/.test(data.due_date) &&
-      `Due: ${data.due_date}`,
+      `Due: ${displayDateAU(data.due_date)}`,
     ].filter(Boolean) as string[];
     if (remarkParts.length > 0) {
       setInternalRemarks(remarkParts.join(" · "));
@@ -7717,7 +7853,7 @@ export function AddTransactionView({
       );
       if (Math.abs(amountTotal - grossNum) > 0.01) {
         throw new Error(
-          `Row ${rowNumber}: split_amounts must total ${grossNum.toFixed(2)}.`,
+          `Row ${rowNumber}: split_amounts must total ${formatAmountAU(grossNum)}.`,
         );
       }
 
@@ -8047,9 +8183,7 @@ export function AddTransactionView({
         }
         if (!allBlank && !splitMatches) {
           setSubmitError(
-            `Split amounts must total ${grossNum.toFixed(
-              2,
-            )} (currently ${splitTotal.toFixed(2)}).`,
+            `Split amounts must total ${formatAmountAU(grossNum)} (currently ${formatAmountAU(splitTotal)}).`,
           );
           return;
         }
@@ -8171,6 +8305,7 @@ export function AddTransactionView({
         is_regular_payment: withBusinessExtras ? isRegularPayment : false,
         due_date: withBusinessExtras && isRegularPayment ? (dueDate || null) : null,
         alert_name: withBusinessExtras && isRegularPayment ? (alertName.trim() || null) : null,
+        regular_frequency: withBusinessExtras && isRegularPayment ? regular.frequency : null,
         ...(type === "balance_sheet" ? { balance_sheet_direction: balanceSheetDirection } : {}),
         ...(type === "contra" && contraDirection ? { contra_direction: contraDirection } : {}),
       };
@@ -8351,6 +8486,109 @@ export function AddTransactionView({
   const flashClass = (key: string) =>
     prefilled.has(key) ? " is-prefilled" : "";
 
+
+  // "Is it a regular payment?" — under Category (highlighted, switched on) for
+  // Council rates, Water charges, Body Corporate / Strata, Insurance and Land
+  // tax; otherwise in its usual place further down the form.
+  const regularPaymentSection = (
+    <div
+      className={`tx-regular${regular.isRegularCategory ? " is-featured" : ""}`}
+      style={regular.isRegularCategory ? {
+        border: "1.5px solid var(--regular-featured-line, #c7ccf0)",
+        background: "var(--regular-featured-bg, #fafbff)",
+        borderRadius: 14,
+        padding: "14px 16px 4px",
+        marginBottom: 16,
+      } : undefined}
+    >
+      <label className="figma-toggle-container">
+        <div className="figma-toggle-info">
+          <span className="figma-toggle-title">Is it a regular payment?</span>
+          <span className="figma-toggle-desc">Set a due date and reminder alert</span>
+        </div>
+        <span className="figma-switch">
+          <input
+            type="checkbox"
+            checked={isRegularPayment}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              regular.onToggle(checked);
+              setIsRegularPayment(checked);
+              if (!checked) {
+                setDueDate("");
+                setDueDateTouched(false);
+                setAlertName("");
+              }
+            }}
+          />
+          <span className="figma-switch-slider" />
+        </span>
+      </label>
+
+      {regular.autoOn && (
+        <p className="tx-regular-note">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg>
+          <span>Turned on because <b>{selectedCategoryName}</b> is usually a regular bill. Switch it off if this one isn&apos;t.</span>
+        </p>
+      )}
+
+      {isRegularPayment && (
+        <>
+          <div className="figma-form-row">
+            <div className="figma-field-container">
+              <StaticSelect
+                label="How often?"
+                required
+                value={regular.frequency}
+                options={REGULAR_FREQUENCIES.map((f) => ({ label: f.label, value: f.value }))}
+                onChange={(value) => regular.setFrequency(value as RegularFrequency)}
+              />
+            </div>
+            <div className="figma-field-container">
+              <span className="figma-field-label">Next due date<em>*</em></span>
+              <input
+                type="date"
+                className="figma-input"
+                aria-label="Next due date"
+                value={dueDate}
+                onChange={(e) => {
+                  setDueDate(e.target.value);
+                  regular.onDueDateTyped();
+                }}
+                onBlur={() => setDueDateTouched(true)}
+              />
+              {showDueDateError ? (
+                <p className="transaction-field-error" style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "4px", color: "#da3838", fontSize: "12px", fontWeight: "600" }}>
+                  <svg style={{ width: "14px", height: "14px" }} viewBox="0 0 20 20" fill="currentColor">
+                    <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+                  </svg>
+                  <span>{dueDateError}</span>
+                </p>
+              ) : (
+                <span className="tx-regular-hint">{regular.dueHint}</span>
+              )}
+            </div>
+          </div>
+          <div className="figma-form-row">
+            <div className="figma-field-container" style={{ gridColumn: "1 / -1" }}>
+              <span className="figma-field-label">Alert Name<em>*</em></span>
+              <input
+                type="text"
+                className="figma-input"
+                aria-label="Alert name"
+                placeholder="e.g. Quarterly insurance reminder"
+                value={alertName}
+                onChange={(e) => {
+                  setAlertName(e.target.value);
+                  setUserEditedAlertName(true);
+                }}
+              />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
   return (
     <div className="figma-add-tx-container">
       <Link href={effectiveBackHref} className="figma-add-tx-back">
@@ -8721,6 +8959,10 @@ export function AddTransactionView({
                 </div>
               ) : null}
 
+              {/* A regular-bill category (Council rates, Water, Strata, Insurance,
+                  Land tax) brings "Is it a regular payment?" up here, switched on. */}
+              {regular.isRegularCategory && regularPaymentSection}
+
               {accountSelectOptions.length > 0 && (
                 <div className="figma-form-row">
                   <div className="figma-field-container">
@@ -8845,6 +9087,11 @@ export function AddTransactionView({
                         <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
                       </svg>
                       <span>{invoiceDateError}</span>
+                    </p>
+                  )}
+                  {!showDateError && financialYearWarning(invoiceDate) && (
+                    <p role="status" style={{ marginTop: "4px", color: "#92400e", fontSize: "12px", fontWeight: 600 }}>
+                      ⚠ {financialYearWarning(invoiceDate)}
                     </p>
                   )}
                 </div>
@@ -9093,11 +9340,11 @@ export function AddTransactionView({
                       <div className="figma-portion-wrapper">
                         <div className="figma-portion-box">
                           <span className="figma-portion-label">Business portion (deductible)</span>
-                          <span className="figma-portion-value">A$ {businessPortion.toFixed(2)}</span>
+                          <span className="figma-portion-value">A$ {formatAmountAU(businessPortion)}</span>
                         </div>
                         <div className="figma-portion-box">
                           <span className="figma-portion-label">Personal portion</span>
-                          <span className="figma-portion-value">A$ {personalPortion.toFixed(2)}</span>
+                          <span className="figma-portion-value">A$ {formatAmountAU(personalPortion)}</span>
                         </div>
                       </div>
 
@@ -9109,69 +9356,8 @@ export function AddTransactionView({
                     </div>
                   )}
 
-                  {/* Is it a regular payment? */}
-                  {type === "expense" && (
-                    <>
-                      <label className="figma-toggle-container">
-                        <div className="figma-toggle-info">
-                          <span className="figma-toggle-title">Is it a regular payment?</span>
-                          <span className="figma-toggle-desc">Set a due date and reminder alert</span>
-                        </div>
-                        <span className="figma-switch">
-                          <input
-                            type="checkbox"
-                            checked={isRegularPayment}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setIsRegularPayment(checked);
-                              if (!checked) {
-                                setDueDate("");
-                                setDueDateTouched(false);
-                                setAlertName("");
-                              }
-                            }}
-                          />
-                          <span className="figma-switch-slider" />
-                        </span>
-                      </label>
-
-                      {isRegularPayment && (
-                        <div className="figma-form-row">
-                          <div className="figma-field-container">
-                            <span className="figma-field-label">Due Date<em>*</em></span>
-                            <input
-                              type="date"
-                              className="figma-input"
-                              value={dueDate}
-                              onChange={(e) => setDueDate(e.target.value)}
-                              onBlur={() => setDueDateTouched(true)}
-                            />
-                            {showDueDateError && (
-                              <p className="transaction-field-error" style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "4px", color: "#da3838", fontSize: "12px", fontWeight: "600" }}>
-                                <svg style={{ width: "14px", height: "14px" }} viewBox="0 0 20 20" fill="currentColor">
-                                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-                                </svg>
-                                <span>{dueDateError}</span>
-                              </p>
-                            )}
-                          </div>
-                          <div className="figma-field-container">
-                            <span className="figma-field-label">Alert Name<em>*</em></span>
-                            <input
-                              type="text"
-                              className="figma-input"
-                              placeholder="e.g. Quarterly insurance reminder"
-                              value={alertName}
-                              onChange={(e) => {
-                                setAlertName(e.target.value);
-                                setUserEditedAlertName(true);
-                              }}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
+                  {/* Is it a regular payment? — here unless the category moved it up (below Category). */}
+                  {type === "expense" && !regular.isRegularCategory && regularPaymentSection}
 
                   {/* Is this a split transaction? */}
                   <label className="figma-toggle-container">
@@ -9248,7 +9434,7 @@ export function AddTransactionView({
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "16px" }}>
                         <span style={{ fontSize: "13px", fontWeight: "600", color: grossAmount && !splitMatches ? "#da3838" : "#667085" }}>
                           {grossAmount && !Number.isNaN(grossNumberValue)
-                            ? `Split total: ${splitTotal.toFixed(2)} of ${grossNumberValue.toFixed(2)}`
+                            ? `Split total: ${formatAmountAU(splitTotal)} of ${formatAmountAU(grossNumberValue)}`
                             : "Enter the total amount above to validate splits."}
                         </span>
                         <button

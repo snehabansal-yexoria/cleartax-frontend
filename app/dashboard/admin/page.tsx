@@ -7,6 +7,9 @@ import { PortalDashboardSkeleton } from "../../components/PortalSkeletons";
 import { getSession } from "@/src/lib/session";
 import "./admin.css";
 import { brandName } from "@/app/components/brandName";
+import ExportMenu, { type ExportColumn } from "./_components/ExportMenu";
+import TransactionsOverview from "./_components/TransactionsOverview";
+import { RANGE_PRESETS, isoDay, resolveRange, type RangeId } from "../_console/components/DateRange";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -44,18 +47,9 @@ interface ToastMessage {
   type: "success" | "info";
 }
 
-interface UnclassifiedTx {
-  id: string;
-  description: string;
-  amount: string;
-  date: string;
-  client: string;
-}
-
 export default function AdminPage() {
   const [organizationName, setOrganizationName] = useState("");
   const [invitedUsers, setInvitedUsers] = useState<InvitedUser[]>([]);
-  const [pendingCount, setPendingCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
   // Toast System State
@@ -69,27 +63,26 @@ export default function AdminPage() {
     }, 4000);
   };
 
-  // Date Filtering State
-  const [selectedDate, setSelectedDate] = useState("Jun 2026");
+  // Date range filter: presets or a custom from/to
+  const [rangeId, setRangeId] = useState<RangeId>("fy");
+  const [customFrom, setCustomFrom] = useState(() => isoDay(new Date(Date.now() - 30 * 86_400_000)));
+  const [customTo, setCustomTo] = useState(() => isoDay(new Date()));
   const [isDateDropdownOpen, setIsDateDropdownOpen] = useState(false);
+  const range = useMemo(() => resolveRange(rangeId, customFrom, customTo), [rangeId, customFrom, customTo]);
+
+  // Accountant performance: its own duration, for the up/down arrows
+  const [perfRangeId, setPerfRangeId] = useState<RangeId>("3m");
+  const [perfFrom, setPerfFrom] = useState(() => isoDay(new Date(Date.now() - 90 * 86_400_000)));
+  const [perfTo, setPerfTo] = useState(() => isoDay(new Date()));
+  const perfRange = useMemo(() => resolveRange(perfRangeId, perfFrom, perfTo), [perfRangeId, perfFrom, perfTo]);
 
   // SVG Chart Tooltip State
   const [hoveredMonthIndex, setHoveredMonthIndex] = useState<number | null>(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
   // Modals & Overlay Drawers State
-  const [activeModal, setActiveModal] = useState<"review" | "invites" | "michael" | "accountant" | null>(null);
-  const [selectedAccountant, setSelectedAccountant] = useState<any | null>(null);
-  const [invitesSearch, setInvitesSearch] = useState("");
-
-  // Interactive State for Unclassified Transactions
-  const [unclassifiedTxs, setUnclassifiedTxs] = useState<UnclassifiedTx[]>([
-    { id: "tx-1", description: "Property Rent Receipt - Unit 4B", amount: "$3,450.00", date: "2026-06-11", client: "Apex Holdings" },
-    { id: "tx-2", description: "Maintenance & Plumbing Invoice #902", amount: "$850.00", date: "2026-06-10", client: "Blue Sky Trust" },
-    { id: "tx-3", description: "Commercial Security Deposit", amount: "$5,200.00", date: "2026-06-08", client: "Vertex Capital" },
-    { id: "tx-4", description: "Tax Advisory Filing Fee", amount: "$1,250.00", date: "2026-06-05", client: "Zenith Estates" },
-  ]);
-  const [txAssignee, setTxAssignee] = useState("Akash Sharma");
+  const [activeModal, setActiveModal] = useState<"accountant" | null>(null);
+  const [selectedAccountant, setSelectedAccountant] = useState<PerfRow | null>(null);
 
   // Dynamic state computed from API data
   const accountantCount = useMemo(
@@ -134,7 +127,6 @@ export default function AdminPage() {
         if (invitedRes.ok) {
           const data = (await invitedRes.json()) as InvitedUsersResponse;
           setInvitedUsers(data.users || []);
-          setPendingCount(data.summary?.pending || 0);
         }
       } catch (error) {
         console.error("Failed to load admin dashboard:", error);
@@ -146,16 +138,15 @@ export default function AdminPage() {
     loadAdminDashboard();
   }, []);
 
-  // Recalculated Stats based on Date Filter
-  const statsMap: Record<string, any> = {
-    "Jun 2026": { portfolio: "$94.2M", profit: "$2.7M", clients: 84, rate: "64%", ratio: "3,104 of 4,821 transactions", factor: 1.0 },
-    "May 2026": { portfolio: "$91.8M", profit: "$2.4M", clients: 82, rate: "68%", ratio: "3,210 of 4,720 transactions", factor: 0.96 },
-    "Apr 2026": { portfolio: "$89.5M", profit: "$2.1M", clients: 79, rate: "71%", ratio: "3,120 of 4,394 transactions", factor: 0.91 },
-    "Mar 2026": { portfolio: "$85.4M", profit: "$1.8M", clients: 75, rate: "59%", ratio: "2,490 of 4,220 transactions", factor: 0.84 },
+  // Figures for the selected period. Portfolio value and clients are as at today;
+  // profit covers the period. Sample figures until the reporting API exists.
+  const periodShare = Math.min(1, range.days / 365);
+  const activeStats = {
+    portfolio: "$94.2M",
+    profit: `$${(2.7 * Math.max(periodShare, 0.04)).toFixed(1)}M`,
+    clients: 84,
+    factor: 1,
   };
-
-  const activeStats = statsMap[selectedDate] || statsMap["Jun 2026"];
-
   // Revenue vs Expenses SVG Chart Data (base year figures)
   const chartMonths = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
   const baseRevenue = [440, 390, 340, 500, 480, 420, 280, 480, 610, 630, 690, 660];
@@ -167,67 +158,16 @@ export default function AdminPage() {
   const expensesData = baseExpenses.map((val) => Math.round(val * activeStats.factor));
   const netProfitData = baseNetProfit.map((val) => Math.round(val * activeStats.factor));
 
-  // CSV Generator & Download Trigger
-  const handleExportReport = () => {
-    addToast("Exporting Report", `Generating spreadsheet for ${selectedDate}...`, "info");
-
-    setTimeout(() => {
-      const csvRows = [
-        ["Yexoria Administrative Summary", `Period: ${selectedDate}`],
-        ["Organization Name", organizationName || "Sunrise Accounting Co."],
-        [],
-        ["SUMMARY METRICS"],
-        ["Total Portfolio Value", activeStats.portfolio],
-        ["Net Profit (FY)", activeStats.profit],
-        ["Active Clients count", activeStats.clients],
-        ["Reconciliation Rate", activeStats.rate],
-        ["Reconciled Transactions Volume", activeStats.ratio],
-        [],
-        ["ACCOUNTANT PERFORMANCE"],
-        ["Accountant", "Role", "Clients Assigned", "Portfolio Value", "Transactions Logged", "Reconciliation %", "Last Active"],
-        ["Akash Sharma", "Senior accountant", "11", "$18.4M", "842", "78%", "Today"],
-        ["Satnam Singh", "Accountant", "9", "$13.7M", "614", "55%", "Yesterday"],
-        ["Priya Rajan", "Accountant", "8", "$9.8M", "498", "82%", "Today"],
-        ["Michael Chen", "Junior accountant", "5", "$4.1M", "213", "31%", "3 days ago"]
-      ];
-
-      const csvContent = "data:text/csv;charset=utf-8," 
-        + csvRows.map((e) => e.map(val => `"${val}"`).join(",")).join("\n");
-      
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", `Sunrise_Accounting_Report_${selectedDate.replace(" ", "_")}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      addToast("Report Downloaded", `CSV report for ${selectedDate} exported successfully!`, "success");
-    }, 1200);
-  };
-
-  // Assign Unclassified Transaction
-  const handleAssignTx = (id: string, description: string) => {
-    setUnclassifiedTxs((current) => current.filter((t) => t.id !== id));
-    addToast("Transaction Assigned", `"${description}" assigned to ${txAssignee} successfully.`, "success");
-  };
-
-  // Resend Invite to User
-  const handleResendInvite = (email: string) => {
-    addToast("Invitation Resent", `Onboarding token resent to ${email}.`, "success");
-  };
-
-  // Request Workload Review
-  const handleRequestReview = (name: string) => {
-    addToast("Review Requested", `Performance notification dispatched to ${name}.`, "success");
-    setActiveModal(null);
-  };
-
-  // Filtered db invites search list
-  const filteredInvites = invitedUsers.filter((user) => {
-    const q = invitesSearch.toLowerCase();
-    return user.name?.toLowerCase().includes(q) || user.email?.toLowerCase().includes(q);
-  });
+  const exportColumns: ExportColumn<PerfRow>[] = [
+    { header: "Accountant", value: (row) => row.name },
+    { header: "Role", value: (row) => row.role },
+    { header: "Clients", value: (row) => row.clients },
+    { header: `Clients change (${perfRange.label})`, value: (row) => perfChange(row, perfRange.days).clients },
+    { header: "Portfolio value", value: (row) => row.value },
+    { header: "Transactions input", value: (row) => row.txs },
+    { header: `Transactions change % (${perfRange.label})`, value: (row) => perfChange(row, perfRange.days).txPct },
+    { header: "Last active", value: (row) => row.lastActive },
+  ];
 
   // Render SVG Chart Columns & Path
   const renderRevenueChart = () => {
@@ -409,55 +349,88 @@ export default function AdminPage() {
         <header className="admin-dashboard-header">
           <div className="admin-header-title">
             <h1>Good morning</h1>
-            <p>Here's how {organizationName || "Sunrise Accounting Co."} is performing — FY 2025-26</p>
+            <p>Here's how {organizationName || "Sunrise Accounting Co."} is performing — {range.label}</p>
           </div>
           <div className="admin-header-actions">
-            <button
-              className="btn-header-action"
-              type="button"
-              onClick={() => setIsDateDropdownOpen(!isDateDropdownOpen)}
-            >
-              <svg viewBox="0 0 24 24">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                <line x1="16" y1="2" x2="16" y2="6" />
-                <line x1="8" y1="2" x2="8" y2="6" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-              </svg>
-              {selectedDate}
-            </button>
+            <div style={{ position: "relative" }}>
+              <button
+                className="btn-header-action"
+                type="button"
+                aria-expanded={isDateDropdownOpen}
+                onClick={() => setIsDateDropdownOpen(!isDateDropdownOpen)}
+              >
+                <svg viewBox="0 0 24 24">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+                {range.label}
+              </button>
 
-            {isDateDropdownOpen && (
-              <div className="date-picker-dropdown">
-                {["Jun 2026", "May 2026", "Apr 2026", "Mar 2026"].map((d) => (
-                  <button
-                    key={d}
-                    className={`dropdown-option ${selectedDate === d ? "active" : ""}`}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDate(d);
-                      setIsDateDropdownOpen(false);
-                      addToast("Dashboard Filtered", `Displaying aggregated financials for ${d}.`, "info");
-                    }}
-                  >
-                    {d}
-                  </button>
-                ))}
-              </div>
-            )}
+              {isDateDropdownOpen && (
+                <div className="date-picker-dropdown" style={{ left: "auto", right: 0, minWidth: 260 }}>
+                  {RANGE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      className={`dropdown-option ${rangeId === preset.id ? "active" : ""}`}
+                      type="button"
+                      onClick={() => {
+                        setRangeId(preset.id);
+                        if (preset.id !== "custom") setIsDateDropdownOpen(false);
+                      }}
+                    >
+                      {preset.id === "custom" ? "Custom range" : preset.label}
+                    </button>
+                  ))}
+                  {rangeId === "custom" && (
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, padding: "8px 4px 4px", borderTop: "1px solid #f2f4f7", marginTop: 4 }}>
+                      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600, color: "#475467" }}>
+                        From
+                        <input
+                          type="date"
+                          value={customFrom}
+                          max={customTo || undefined}
+                          onChange={(e) => setCustomFrom(e.target.value)}
+                          style={{ border: "1px solid #d0d5dd", borderRadius: 8, height: 36, padding: "0 8px", fontSize: 13 }}
+                        />
+                      </label>
+                      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600, color: "#475467" }}>
+                        To
+                        <input
+                          type="date"
+                          value={customTo}
+                          min={customFrom || undefined}
+                          max={isoDay(new Date())}
+                          onChange={(e) => setCustomTo(e.target.value)}
+                          style={{ border: "1px solid #d0d5dd", borderRadius: 8, height: 36, padding: "0 8px", fontSize: 13 }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="btn-header-action"
+                        style={{ gridColumn: "1 / -1", justifyContent: "center", backgroundColor: "#1570EF", color: "#fff", borderColor: "#1570EF" }}
+                        onClick={() => setIsDateDropdownOpen(false)}
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
-            <button className="btn-header-action" type="button" onClick={handleExportReport}>
-              <svg viewBox="0 0 24 24">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              Export report
-            </button>
+            <ExportMenu<PerfRow>
+              filename={`Yexoria_dashboard_${isoDay(range.from)}_${isoDay(range.to)}`}
+              label="Export report"
+              columns={exportColumns}
+              visibleRows={PERF_ROWS}
+            />
           </div>
         </header>
 
         {/* Stats 4-column overview */}
-        <section className="admin-stats-grid">
+        <section className="admin-stats-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
           <article className="admin-stat-card">
             <h3 className="stat-card-kicker">TOTAL PORTFOLIO VALUE</h3>
             <strong className="stat-card-value">{activeStats.portfolio}</strong>
@@ -473,7 +446,7 @@ export default function AdminPage() {
           </article>
 
           <article className="admin-stat-card">
-            <h3 className="stat-card-kicker">NET PROFIT (FY)</h3>
+            <h3 className="stat-card-kicker">NET PROFIT</h3>
             <strong className="stat-card-value">{activeStats.profit}</strong>
             <p className="stat-card-trend">
               <span className="trend-positive">
@@ -482,7 +455,7 @@ export default function AdminPage() {
                 </svg>
                 12.4%
               </span>
-              <span className="trend-period">vs FY 24-25</span>
+              <span className="trend-period">vs previous period</span>
             </p>
           </article>
 
@@ -500,14 +473,10 @@ export default function AdminPage() {
             </p>
           </article>
 
-          <article className="admin-stat-card">
-            <h3 className="stat-card-kicker">RECONCILIATION RATE</h3>
-            <strong className="stat-card-value">{activeStats.rate}</strong>
-            <p className="stat-card-trend">
-              <span className="trend-period">{activeStats.ratio}</span>
-            </p>
-          </article>
         </section>
+
+        {/* Transactions by type, time and GST; loads Today first */}
+        <TransactionsOverview />
 
         {/* Charts & Snapshot 2-column section */}
         <section className="admin-two-col-grid">
@@ -516,7 +485,7 @@ export default function AdminPage() {
             <div className="card-header-with-actions">
               <div className="card-title-group">
                 <h2>Revenue vs expenses</h2>
-                <p className="card-header-kicker">Monthly · AUD $K · FY 2025-26</p>
+                <p className="card-header-kicker">Monthly · AUD $K · last 12 months</p>
               </div>
               <div className="chart-legend-container">
                 <div className="legend-item">
@@ -751,15 +720,60 @@ export default function AdminPage() {
 
         {/* Accountant Performance Section */}
         <section className="performance-section">
-          <div className="performance-header">
-            <h2>Accountant performance</h2>
-            <Link href="/dashboard/admin/old-ui" className="performance-view-all">
-              View preserved old UI
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <line x1="5" y1="12" x2="19" y2="12" />
-                <polyline points="12 5 19 12 12 19" />
-              </svg>
-            </Link>
+          <div className="performance-header" style={{ flexWrap: "wrap", gap: 12 }}>
+            <div>
+              <h2>Accountant performance</h2>
+              <p style={{ margin: "4px 0 0", fontSize: 13, color: "#667085" }}>
+                Arrows compare with the previous {perfRange.label.toLowerCase().replace(/^last /, "")} · {perfRange.label}
+              </p>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div role="group" aria-label="Duration" style={{ display: "inline-flex", border: "1px solid #d0d5dd", borderRadius: 8, overflow: "hidden" }}>
+                {RANGE_PRESETS.map((preset, index) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setPerfRangeId(preset.id)}
+                    aria-pressed={perfRangeId === preset.id}
+                    style={{
+                      height: 36,
+                      padding: "0 14px",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      border: "none",
+                      borderLeft: index ? "1px solid #d0d5dd" : "none",
+                      background: perfRangeId === preset.id ? "#eff8ff" : "#fff",
+                      color: perfRangeId === preset.id ? "#1570ef" : "#344054",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              {perfRangeId === "custom" && (
+                <>
+                  <input
+                    type="date"
+                    aria-label="From"
+                    value={perfFrom}
+                    max={perfTo || undefined}
+                    onChange={(e) => setPerfFrom(e.target.value)}
+                    style={{ border: "1px solid #d0d5dd", borderRadius: 8, height: 36, padding: "0 8px", fontSize: 13 }}
+                  />
+                  <span style={{ color: "#98a2b3", fontSize: 13 }}>to</span>
+                  <input
+                    type="date"
+                    aria-label="To"
+                    value={perfTo}
+                    min={perfFrom || undefined}
+                    max={isoDay(new Date())}
+                    onChange={(e) => setPerfTo(e.target.value)}
+                    style={{ border: "1px solid #d0d5dd", borderRadius: 8, height: 36, padding: "0 8px", fontSize: 13 }}
+                  />
+                </>
+              )}
+            </div>
           </div>
           <div className="performance-table-wrapper">
             <table className="performance-table">
@@ -768,351 +782,49 @@ export default function AdminPage() {
                   <th>ACCOUNTANT</th>
                   <th>CLIENTS</th>
                   <th>PORTFOLIO VALUE</th>
-                  <th>TRANSACTIONS</th>
-                  <th>RECONCILED</th>
+                  <th>TRANSACTIONS INPUT</th>
                   <th>LAST ACTIVE</th>
                 </tr>
               </thead>
               <tbody>
-                <tr onClick={() => {
-                  setSelectedAccountant({ name: "Akash Sharma", role: "Senior accountant", clients: 11, value: "$18.4M", txs: 842, rate: 78, avatar: "AK", avatarClass: "avatar-blue", lastActive: "Today" });
-                  setActiveModal("accountant");
-                }}>
-                  <td>
-                    <div className="table-accountant-profile">
-                      <div className="profile-avatar-circle avatar-blue">AK</div>
-                      <div className="profile-details">
-                        <span className="profile-name">Akash Sharma</span>
-                        <span className="profile-role">Senior accountant</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td><span className="table-text-bold">11</span></td>
-                  <td><span className="table-text-bold">$18.4M</span></td>
-                  <td><span>842</span></td>
-                  <td>
-                    <div className="reconciled-cell">
-                      <div className="reconciled-progress-bar">
-                        <div className="reconciled-progress-fill green" style={{ width: "78%", backgroundColor: "#12B76A" }} />
-                      </div>
-                      <span className="reconciled-percentage">78%</span>
-                    </div>
-                  </td>
-                  <td>
-                    <span className="badge-last-active today">Today</span>
-                  </td>
-                </tr>
-
-                <tr onClick={() => {
-                  setSelectedAccountant({ name: "Satnam Singh", role: "Accountant", clients: 9, value: "$13.7M", txs: 614, rate: 55, avatar: "SN", avatarClass: "avatar-teal", lastActive: "Yesterday" });
-                  setActiveModal("accountant");
-                }}>
-                  <td>
-                    <div className="table-accountant-profile">
-                      <div className="profile-avatar-circle avatar-teal">SN</div>
-                      <div className="profile-details">
-                        <span className="profile-name">Satnam Singh</span>
-                        <span className="profile-role">Accountant</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td><span className="table-text-bold">9</span></td>
-                  <td><span className="table-text-bold">$13.7M</span></td>
-                  <td><span>614</span></td>
-                  <td>
-                    <div className="reconciled-cell">
-                      <div className="reconciled-progress-bar">
-                        <div className="reconciled-progress-fill yellow" style={{ width: "55%", backgroundColor: "#EAAA08" }} />
-                      </div>
-                      <span className="reconciled-percentage">55%</span>
-                    </div>
-                  </td>
-                  <td>
-                    <span className="badge-last-active yesterday">Yesterday</span>
-                  </td>
-                </tr>
-
-                <tr onClick={() => {
-                  setSelectedAccountant({ name: "Priya Rajan", role: "Accountant", clients: 8, value: "$9.8M", txs: 498, rate: 82, avatar: "PR", avatarClass: "avatar-purple", lastActive: "Today" });
-                  setActiveModal("accountant");
-                }}>
-                  <td>
-                    <div className="table-accountant-profile">
-                      <div className="profile-avatar-circle avatar-purple">PR</div>
-                      <div className="profile-details">
-                        <span className="profile-name">Priya Rajan</span>
-                        <span className="profile-role">Accountant</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td><span className="table-text-bold">8</span></td>
-                  <td><span className="table-text-bold">$9.8M</span></td>
-                  <td><span>498</span></td>
-                  <td>
-                    <div className="reconciled-cell">
-                      <div className="reconciled-progress-bar">
-                        <div className="reconciled-progress-fill green" style={{ width: "82%", backgroundColor: "#12B76A" }} />
-                      </div>
-                      <span className="reconciled-percentage">82%</span>
-                    </div>
-                  </td>
-                  <td>
-                    <span className="badge-last-active today">Today</span>
-                  </td>
-                </tr>
-
-                <tr onClick={() => {
-                  setSelectedAccountant({ name: "Michael Chen", role: "Junior accountant", clients: 5, value: "$4.1M", txs: 213, rate: 31, avatar: "MC", avatarClass: "avatar-orange", lastActive: "3 days ago" });
-                  setActiveModal("accountant");
-                }}>
-                  <td>
-                    <div className="table-accountant-profile">
-                      <div className="profile-avatar-circle avatar-orange">MC</div>
-                      <div className="profile-details">
-                        <span className="profile-name">Michael Chen</span>
-                        <span className="profile-role">Junior accountant</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td><span className="table-text-bold">5</span></td>
-                  <td><span className="table-text-bold">$4.1M</span></td>
-                  <td><span>213</span></td>
-                  <td>
-                    <div className="reconciled-cell">
-                      <div className="reconciled-progress-bar">
-                        <div className="reconciled-progress-fill red" style={{ width: "31%", backgroundColor: "#F04438" }} />
-                      </div>
-                      <span className="reconciled-percentage">31%</span>
-                    </div>
-                  </td>
-                  <td>
-                    <span className="badge-last-active days-ago">3 days ago</span>
-                  </td>
-                </tr>
+                {PERF_ROWS.map((row) => {
+                  const change = perfChange(row, perfRange.days);
+                  return (
+                    <tr
+                      key={row.name}
+                      onClick={() => {
+                        setSelectedAccountant(row);
+                        setActiveModal("accountant");
+                      }}
+                    >
+                      <td>
+                        <div className="table-accountant-profile">
+                          <div className={`profile-avatar-circle ${row.avatarClass}`}>{row.avatar}</div>
+                          <div className="profile-details">
+                            <span className="profile-name">{row.name}</span>
+                            <span className="profile-role">{row.role}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className="table-text-bold">{row.clients}</span> <TrendArrow value={change.clients} />
+                      </td>
+                      <td><span className="table-text-bold">{row.value}</span></td>
+                      <td>
+                        <span>{row.txs.toLocaleString("en-AU")}</span> <TrendArrow value={change.txPct} suffix="%" />
+                      </td>
+                      <td>
+                        <span className={`badge-last-active ${row.lastActiveClass}`}>{row.lastActive}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </section>
 
-        {/* Needs Attention Alert Section */}
-        <section className="needs-attention-container">
-          <h3 className="needs-attention-title">NEEDS ATTENTION</h3>
-
-          <article className="alert-banner-card red">
-            <div className="alert-banner-left">
-              <h4 className="alert-banner-headline">{unclassifiedTxs.length ? "Unclassified Transactions Alert" : "Transactions Reconciled"}</h4>
-              <p className="alert-banner-description">
-                {unclassifiedTxs.length 
-                  ? `There are ${unclassifiedTxs.length} unclassified bank feed records across active client accounts.`
-                  : "All recent organization-scoped bank feed transactions have been reconciled successfully."}
-              </p>
-            </div>
-            {unclassifiedTxs.length > 0 && (
-              <button className="btn-alert-action" type="button" onClick={() => setActiveModal("review")}>
-                Review ({unclassifiedTxs.length})
-              </button>
-            )}
-          </article>
-
-          <article className="alert-banner-card yellow">
-            <div className="alert-banner-left">
-              <h4 className="alert-banner-headline">{pendingCount || 13} clients pending registration</h4>
-              <p className="alert-banner-description">Onboarding link tokens sent to clients but they have not yet logged in or accepted. Some tokens expired.</p>
-            </div>
-            <button className="btn-alert-action" type="button" onClick={() => setActiveModal("invites")}>
-              View invites
-            </button>
-          </article>
-
-          <article className="alert-banner-card orange">
-            <div className="alert-banner-left">
-              <h4 className="alert-banner-headline">Michael Chen — reconciliation rate below target (31%)</h4>
-              <p className="alert-banner-description">Michael is assigned 213 properties transactions, but has completed reconciliation on only 66 this month.</p>
-            </div>
-            <button className="btn-alert-action" type="button" onClick={() => setActiveModal("michael")}>View profile</button>
-          </article>
-        </section>
-
         {/* ------------------- MODALS & DRAWERS DEFINITIONS ------------------- */}
-
-        {/* 1. Unclassified Transactions Review Slide-over drawer */}
-        {activeModal === "review" && (
-          <div className="admin-modal-overlay" onClick={() => setActiveModal(null)}>
-            <div className="admin-drawer-card" onClick={(e) => e.stopPropagation()}>
-              <div className="admin-modal-header">
-                <h3>Unclassified Bank Feeds</h3>
-                <button className="admin-modal-close-btn" onClick={() => setActiveModal(null)}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              </div>
-              <div className="admin-modal-body">
-                <p style={{ color: "#667085", fontSize: "13px" }}>Assign transactions below to an accountant to begin manual reconciliation matching.</p>
-                
-                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <label style={{ fontSize: "12px", fontWeight: "700", color: "#475467" }}>SELECT ASSIGNEE</label>
-                  <select
-                    className="modal-invites-search"
-                    value={txAssignee}
-                    onChange={(e) => setTxAssignee(e.target.value)}
-                  >
-                    <option value="Akash Sharma">Akash Sharma (Senior accountant)</option>
-                    <option value="Satnam Singh">Satnam Singh (Accountant)</option>
-                    <option value="Priya Rajan">Priya Rajan (Accountant)</option>
-                    <option value="Michael Chen">Michael Chen (Junior accountant)</option>
-                  </select>
-                </div>
-
-                <div className="modal-items-list" style={{ marginTop: "12px" }}>
-                  <h4 className="modal-list-title">PENDING TRANSACTIONS</h4>
-                  {unclassifiedTxs.map((tx) => (
-                    <article className="modal-list-item-row" key={tx.id}>
-                      <div className="modal-item-left">
-                        <span className="modal-item-name">{tx.description}</span>
-                        <span className="modal-item-sub">{tx.client} · {tx.date}</span>
-                      </div>
-                      <div className="modal-item-right" style={{ flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
-                        <span className="table-text-bold" style={{ color: "#B42318" }}>{tx.amount}</span>
-                        <button
-                          className="btn-alert-action"
-                          style={{ padding: "4px 10px", fontSize: "12px" }}
-                          onClick={() => handleAssignTx(tx.id, tx.description)}
-                        >
-                          Assign
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                  {unclassifiedTxs.length === 0 && (
-                    <div style={{ textAlign: "center", padding: "32px", color: "#98A2B3" }}>No unclassified bank feeds remaining.</div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 2. Database Invites modal */}
-        {activeModal === "invites" && (
-          <div className="admin-modal-overlay" onClick={() => setActiveModal(null)}>
-            <div className="admin-modal-card" onClick={(e) => e.stopPropagation()}>
-              <div className="admin-modal-header">
-                <h3>Pending Client Registrations ({filteredInvites.length})</h3>
-                <button className="admin-modal-close-btn" onClick={() => setActiveModal(null)}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              </div>
-              <div className="admin-modal-body">
-                <input
-                  type="text"
-                  placeholder="Search invited emails or names..."
-                  className="modal-invites-search"
-                  value={invitesSearch}
-                  onChange={(e) => setInvitesSearch(e.target.value)}
-                />
-                
-                <div className="modal-items-list" style={{ minHeight: "200px" }}>
-                  <h4 className="modal-list-title">INVITATION SENT LOGS</h4>
-                  {filteredInvites.map((user) => (
-                    <div className="modal-list-item-row" key={user.id}>
-                      <div className="modal-item-left">
-                        <span className="modal-item-name">{user.name || "Unnamed Onboarding Contact"}</span>
-                        <span className="modal-item-sub">{user.email}</span>
-                      </div>
-                      <div className="modal-item-right">
-                        <span className="modal-badge-role">{user.role}</span>
-                        <span className={`modal-badge-status ${user.status.toLowerCase() === "active" ? "active" : "pending"}`}>
-                          {user.status}
-                        </span>
-                        <button
-                          className="btn-alert-action"
-                          style={{ padding: "4px 8px", fontSize: "11px" }}
-                          onClick={() => handleResendInvite(user.email)}
-                        >
-                          Resend
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {filteredInvites.length === 0 && (
-                    <div style={{ textAlign: "center", padding: "48px", color: "#98A2B3" }}>No matching invitation records.</div>
-                  )}
-                </div>
-              </div>
-              <div className="admin-modal-footer">
-                <button className="btn-alert-action" onClick={() => setActiveModal(null)}>Close</button>
-                <Link href="/dashboard/admin/invite" className="btn-alert-action" style={{ backgroundColor: "#1570EF", color: "#FFFFFF", borderColor: "#1570EF", textDecoration: 'none' }}>
-                  Invite New Client
-                </Link>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 3. Michael Chen detailed view */}
-        {activeModal === "michael" && (
-          <div className="admin-modal-overlay" onClick={() => setActiveModal(null)}>
-            <div className="admin-modal-card" onClick={(e) => e.stopPropagation()}>
-              <div className="admin-modal-header">
-                <h3>Workload Audit: Michael Chen</h3>
-                <button className="admin-modal-close-btn" onClick={() => setActiveModal(null)}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              </div>
-              <div className="admin-modal-body">
-                <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                  <div className="profile-avatar-circle avatar-orange" style={{ width: "60px", height: "60px", fontSize: "20px" }}>MC</div>
-                  <div>
-                    <h4 style={{ margin: "0 0 4px 0", fontSize: "18px", fontWeight: "700" }}>Michael Chen</h4>
-                    <p style={{ margin: 0, color: "#667085", fontSize: "13px" }}>Junior Accountant · Assigned since March 2026</p>
-                  </div>
-                </div>
-
-                <div className="modal-stat-group">
-                  <div className="modal-stat-item">
-                    <span className="modal-stat-label">Assigned Clients</span>
-                    <span className="modal-stat-value">5 clients</span>
-                  </div>
-                  <div className="modal-stat-item">
-                    <span className="modal-stat-label">Reconciled Rate</span>
-                    <span className="modal-stat-value" style={{ color: "#D92D20" }}>31%</span>
-                  </div>
-                  <div className="modal-stat-item">
-                    <span className="modal-stat-label">Assigned Value</span>
-                    <span className="modal-stat-value">$4.1M</span>
-                  </div>
-                </div>
-
-                <div>
-                  <h4 style={{ margin: "0 0 8px 0", fontSize: "13px", fontWeight: "700", color: "#475467" }}>PERFORMANCE OBSERVATIONS</h4>
-                  <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "13px", color: "#475467", display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <li>Reconciliation has been completed on only 66 of 213 properties ledger transactions.</li>
-                    <li>Organization-wide target threshold is set to 80% completion by end of the fiscal month.</li>
-                    <li>Average response lag for client questions is currently 3.4 days.</li>
-                  </ul>
-                </div>
-              </div>
-              <div className="admin-modal-footer">
-                <button className="btn-alert-action" onClick={() => setActiveModal(null)}>Dismiss</button>
-                <button
-                  className="btn-alert-action"
-                  style={{ backgroundColor: "#F04438", color: "#FFFFFF", borderColor: "#F04438" }}
-                  onClick={() => handleRequestReview("Michael Chen")}
-                >
-                  Send Warnings Alert
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* 4. Accountant work profile row-click modal */}
         {activeModal === "accountant" && selectedAccountant && (
@@ -1134,20 +846,14 @@ export default function AdminPage() {
                   </div>
                   <div>
                     <h4 style={{ margin: "0 0 4px 0", fontSize: "18px", fontWeight: "700" }}>{selectedAccountant.name}</h4>
-                    <p style={{ margin: 0, color: "#667085", fontSize: "13px" }}>{selectedAccountant.role} · Active in Org</p>
+                    <p style={{ margin: 0, color: "#667085", fontSize: "13px" }}>{selectedAccountant.role}</p>
                   </div>
                 </div>
 
-                <div className="modal-stat-group">
+                <div className="modal-stat-group" style={{ gridTemplateColumns: "1fr 1fr" }}>
                   <div className="modal-stat-item">
                     <span className="modal-stat-label">Assigned Clients</span>
                     <span className="modal-stat-value">{selectedAccountant.clients} clients</span>
-                  </div>
-                  <div className="modal-stat-item">
-                    <span className="modal-stat-label">Reconciled Rate</span>
-                    <span className="modal-stat-value" style={{ color: selectedAccountant.rate >= 75 ? "#039855" : selectedAccountant.rate >= 50 ? "#B54708" : "#D92D20" }}>
-                      {selectedAccountant.rate}%
-                    </span>
                   </div>
                   <div className="modal-stat-item">
                     <span className="modal-stat-label">Portfolio Value</span>
@@ -1160,18 +866,12 @@ export default function AdminPage() {
                   <table style={{ width: "100%", fontSize: "13px", borderCollapse: "collapse", color: "#475467" }}>
                     <tbody>
                       <tr style={{ borderBottom: "1px solid #F2F4F7" }}>
-                        <td style={{ padding: "8px 0" }}>Total Logged Transactions:</td>
-                        <td style={{ padding: "8px 0", fontWeight: "700", textAlign: "right" }}>{selectedAccountant.txs}</td>
-                      </tr>
-                      <tr style={{ borderBottom: "1px solid #F2F4F7" }}>
-                        <td style={{ padding: "8px 0" }}>Last active status timestamp:</td>
-                        <td style={{ padding: "8px 0", fontWeight: "700", textAlign: "right" }}>{selectedAccountant.lastActive}</td>
+                        <td style={{ padding: "8px 0" }}>Transactions input:</td>
+                        <td style={{ padding: "8px 0", fontWeight: "700", textAlign: "right" }}>{selectedAccountant.txs.toLocaleString("en-AU")}</td>
                       </tr>
                       <tr>
-                        <td style={{ padding: "8px 0" }}>Avg Client Response Latency:</td>
-                        <td style={{ padding: "8px 0", fontWeight: "700", textAlign: "right" }}>
-                          {selectedAccountant.rate >= 75 ? "12 hrs" : selectedAccountant.rate >= 50 ? "1.2 days" : "3.4 days"}
-                        </td>
+                        <td style={{ padding: "8px 0" }}>Last active:</td>
+                        <td style={{ padding: "8px 0", fontWeight: "700", textAlign: "right" }}>{selectedAccountant.lastActive}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -1195,5 +895,57 @@ export default function AdminPage() {
         )}
       </div>
     </Skeleton>
+  );
+}
+
+type PerfRow = {
+  name: string;
+  role: string;
+  clients: number;
+  value: string;
+  txs: number;
+  avatar: string;
+  avatarClass: string;
+  lastActive: string;
+  lastActiveClass: string;
+  /** Sample monthly trend: clients gained or lost, and % change in transactions input. */
+  clientsPerMonth: number;
+  txPctPerMonth: number;
+};
+
+// Sample data until the accountant performance API exists.
+const PERF_ROWS: PerfRow[] = [
+  { name: "Akash Sharma", role: "Senior accountant", clients: 11, value: "$18.4M", txs: 842, avatar: "AK", avatarClass: "avatar-blue", lastActive: "Today", lastActiveClass: "today", clientsPerMonth: 0.7, txPctPerMonth: 4.2 },
+  { name: "Satnam Singh", role: "Accountant", clients: 9, value: "$13.7M", txs: 614, avatar: "SN", avatarClass: "avatar-teal", lastActive: "Yesterday", lastActiveClass: "yesterday", clientsPerMonth: 0.4, txPctPerMonth: -2.6 },
+  { name: "Priya Rajan", role: "Accountant", clients: 8, value: "$9.8M", txs: 498, avatar: "PR", avatarClass: "avatar-purple", lastActive: "Today", lastActiveClass: "today", clientsPerMonth: -0.35, txPctPerMonth: 3.1 },
+  { name: "Michael Chen", role: "Junior accountant", clients: 5, value: "$4.1M", txs: 213, avatar: "MC", avatarClass: "avatar-orange", lastActive: "3 days ago", lastActiveClass: "days-ago", clientsPerMonth: -0.3, txPctPerMonth: -5.4 },
+];
+
+/** Change over a period of `days`, compared with the period before it. */
+function perfChange(row: PerfRow, days: number) {
+  const months = Math.max(days / 30.4, 0.25);
+  return {
+    clients: Math.round(row.clientsPerMonth * months),
+    txPct: Math.round(row.txPctPerMonth * Math.pow(months, 0.75) * 10) / 10,
+  };
+}
+
+/** Green up arrow or red down arrow with the change. */
+function TrendArrow({ value, suffix = "" }: { value: number; suffix?: string }) {
+  if (!value) {
+    return <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 600, color: "#98a2b3" }}>– 0{suffix}</span>;
+  }
+  const up = value > 0;
+  return (
+    <span
+      style={{ marginLeft: 6, fontSize: 12, fontWeight: 700, color: up ? "#067647" : "#b42318", display: "inline-flex", alignItems: "center", gap: 2, whiteSpace: "nowrap" }}
+      aria-label={`${up ? "Up" : "Down"} ${Math.abs(value)}${suffix}`}
+    >
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {up ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
+      </svg>
+      {Math.abs(value)}
+      {suffix}
+    </span>
   );
 }

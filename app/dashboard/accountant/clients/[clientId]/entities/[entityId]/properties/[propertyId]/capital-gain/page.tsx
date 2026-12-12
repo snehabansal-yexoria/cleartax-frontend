@@ -229,7 +229,7 @@ export default function CapitalGainPage() {
       const worker = html2pdf();
       const options = {
         margin: [0, 0, 0, 0],
-        filename: `ClearPortfolio_Capital-Gain_${propertyName.replace(/[^A-Za-z0-9]+/g, "-")}.pdf`,
+        filename: `Yexoria_Capital-Gain_${propertyName.replace(/[^A-Za-z0-9]+/g, "-")}.pdf`,
         image: { type: "jpeg", quality: 0.96 },
         html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
@@ -726,7 +726,7 @@ export default function CapitalGainPage() {
             </div>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 20, fontWeight: 800 }}>Capital Gain Report</div>
-              <div style={{ fontSize: 11, color: "#6b7393" }}>Prepared with ClearPortfolio · {displayDate(today)}</div>
+              <div style={{ fontSize: 11, color: "#6b7393" }}>Prepared with Yexoria · {displayDate(today)}</div>
             </div>
             <div style={{ textAlign: "right", fontSize: 11, color: "#6b7393" }}>{entityName}</div>
           </div>
@@ -811,7 +811,7 @@ export default function CapitalGainPage() {
             </table>
           </div>
           <div style={{ borderTop: "1px solid #e1e5f0", paddingTop: 10, fontSize: 10, color: "#8a90ad" }}>
-            {gstBasisNote} This report shows the figures entered in ClearPortfolio. It is not tax advice; check CGT discount and
+            {gstBasisNote} This report shows the figures entered in Yexoria. It is not tax advice; check CGT discount and
             exemptions with your accountant.
           </div>
         </div>

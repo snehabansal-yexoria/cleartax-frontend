@@ -10,7 +10,6 @@ import { PlusIcon } from "../../_console/components/icons";
 import { workspacePath } from "../../_console/components/Workspace";
 import {
   ApiPending,
-  Badge,
   Card,
   EmptyState,
   Field,
@@ -22,21 +21,17 @@ import {
   Person,
   SearchField,
   SelectField,
-  Tabs,
 } from "../../_console/components/ui";
 import { formatCompactMoney, formatDate, formatNumber } from "../../_console/lib/format";
-import { SHOW_SAMPLE_DATA, orgMetrics } from "../../_console/lib/sampleData";
+import { SHOW_SAMPLE_DATA, orgMetrics, platformMetrics } from "../../_console/lib/sampleData";
 import {
-  ORG_STATUS_LABEL,
   currentAdmin,
   joinOrganisations,
   useAdmins,
   useOrganisations,
-  type OrgStatus,
   type OrganisationRow,
 } from "../../_console/lib/superAdminData";
 
-type Tab = "all" | OrgStatus;
 type Created = "any" | "30d" | "year";
 type ClientBand = "any" | "lt100" | "100-300" | "gt300";
 type EquityBand = "any" | "lt100" | "100-300" | "gt300";
@@ -56,7 +51,6 @@ export default function SuperAdminOrganisationsPage() {
   const orgs = useOrganisations();
   const admins = useAdmins();
   const [query, setQuery] = useState(params.get("q") ?? "");
-  const [tab, setTab] = useState<Tab>("all");
   const [state, setState] = useState(ALL);
   const [created, setCreated] = useState<Created>("any");
   const [clientBand, setClientBand] = useState<ClientBand>("any");
@@ -88,14 +82,11 @@ export default function SuperAdminOrganisationsPage() {
     });
   }, [rows, query, state, created, now, clientBand, equityBand]);
 
-  const visible = filtered.filter((row) => tab === "all" || row.status === tab);
-  const count = (value: OrgStatus) => rows.filter((row) => row.status === value).length;
+  const visible = filtered;
   const loading = orgs.isLoading || admins.isLoading;
-  const metrics = rows.map((row) => orgMetrics(row.id)).filter((m) => m != null);
-  const avg = (pick: (m: NonNullable<ReturnType<typeof orgMetrics>>) => number) =>
-    metrics.length ? metrics.reduce((sum, m) => sum + pick(m), 0) / metrics.length : null;
-  const avgClients = avg((m) => m.clients);
-  const avgEquity = avg((m) => m.equity);
+  const totals = useMemo(() => platformMetrics(visible.map((row) => row.id)), [visible]);
+  const across = `across ${formatNumber(visible.length)} organisations`;
+  const totalHint = totals ? across : <ApiPending>Needs platform totals API</ApiPending>;
 
   return (
     <>
@@ -114,7 +105,6 @@ export default function SuperAdminOrganisationsPage() {
                   { header: "Contact email", value: (row: OrganisationRow) => row.email },
                   { header: "Admin", value: (row: OrganisationRow) => currentAdmin(row)?.name ?? "" },
                   { header: "Admin email", value: (row: OrganisationRow) => currentAdmin(row)?.email ?? "" },
-                  { header: "Status", value: (row: OrganisationRow) => ORG_STATUS_LABEL[row.status].label },
                   { header: "Accountants", value: (row: OrganisationRow) => orgMetrics(row.id)?.accountants },
                   { header: "RMs", value: (row: OrganisationRow) => orgMetrics(row.id)?.rms },
                   { header: "Clients", value: (row: OrganisationRow) => orgMetrics(row.id)?.clients },
@@ -137,37 +127,14 @@ export default function SuperAdminOrganisationsPage() {
       {orgs.error ? <Notice tone="red" title="Couldn't load organisations">{orgs.error.message}</Notice> : null}
 
       <KpiGrid>
-        <Kpi label="Active" tone="good" loading={loading} value={formatNumber(count("active"))} hint="running normally" />
-        <Kpi label="Onboarding" tone="warn" loading={loading} value={formatNumber(count("onboarding"))} hint="admin invite pending" />
-        <Kpi label="Suspended" tone="bad" loading={loading} value={formatNumber(count("suspended"))} hint="no access, data kept" />
-        <Kpi
-          label="Avg clients"
-          loading={loading}
-          value={formatNumber(avgClients == null ? null : Math.round(avgClients))}
-          hint={avgClients == null ? <ApiPending>Needs platform totals API</ApiPending> : "per organisation"}
-        />
-        <Kpi
-          label="Avg equity"
-          loading={loading}
-          value={formatCompactMoney(avgEquity)}
-          hint={avgEquity == null ? <ApiPending>Needs platform totals API</ApiPending> : "per organisation"}
-        />
+        <Kpi label="Total clients" loading={loading} value={formatNumber(totals?.clients)} hint={totalHint} />
+        <Kpi label="Total properties" loading={loading} value={formatNumber(totals?.properties)} hint={totalHint} />
+        <Kpi label="Total entities" loading={loading} value={formatNumber(totals?.entities)} hint={totalHint} />
+        <Kpi label="Total equity" loading={loading} value={formatCompactMoney(totals?.equity)} hint={totalHint} />
       </KpiGrid>
 
       <FilterBar>
         <SearchField id="o-q" value={query} onChange={setQuery} placeholder="Organisation or admin name" />
-        <SelectField
-          id="o-status"
-          label="Status"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "all", label: "All statuses" },
-            { value: "active", label: "Active" },
-            { value: "onboarding", label: "Onboarding" },
-            { value: "suspended", label: "Suspended" },
-          ]}
-        />
         {SHOW_SAMPLE_DATA ? (
           <>
             <SelectField
@@ -230,19 +197,6 @@ export default function SuperAdminOrganisationsPage() {
       </FilterBar>
 
       <Card flush>
-        <div style={{ padding: "0 1em" }}>
-          <Tabs
-            label="Organisation status"
-            value={tab}
-            onChange={setTab}
-            items={[
-              { id: "all", label: "All", count: filtered.length },
-              { id: "active", label: "Active", count: filtered.filter((r) => r.status === "active").length },
-              { id: "onboarding", label: "Onboarding", count: filtered.filter((r) => r.status === "onboarding").length },
-              { id: "suspended", label: "Suspended", count: filtered.filter((r) => r.status === "suspended").length },
-            ]}
-          />
-        </div>
         <DataTable<OrganisationRow>
           caption="Organisations"
           loading={loading}
@@ -264,19 +218,9 @@ export default function SuperAdminOrganisationsPage() {
               cell: (row) => {
                 const admin = currentAdmin(row);
                 if (!admin) return <span className="cpc-muted">—</span>;
-                return row.status === "onboarding" ? `${admin.name || admin.email} (invited)` : admin.name || admin.email;
+                return admin.name || admin.email;
               },
               sortValue: (row) => currentAdmin(row)?.name ?? "",
-            },
-            {
-              id: "status",
-              header: "Status",
-              cell: (row) => (
-                <Badge tone={ORG_STATUS_LABEL[row.status].tone} dot>
-                  {ORG_STATUS_LABEL[row.status].label}
-                </Badge>
-              ),
-              sortValue: (row) => row.status,
             },
             { id: "acc", header: "Accountants", align: "right", cell: (row) => formatNumber(orgMetrics(row.id)?.accountants), sortValue: (row) => orgMetrics(row.id)?.accountants ?? 0 },
             { id: "rms", header: "RMs", align: "right", cell: (row) => formatNumber(orgMetrics(row.id)?.rms), sortValue: (row) => orgMetrics(row.id)?.rms ?? 0 },
