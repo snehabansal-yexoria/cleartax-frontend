@@ -73,7 +73,15 @@ p.darkBg {
   display: flex;
   height: 78px;
   width: 78px;
+  border-radius: 20px;
+  overflow: hidden;
+  flex-shrink: 0;
   box-shadow: 0px 25px 50px -12px #00000040;
+}
+.login-icon .icon {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
 }
 
 .login-left {
