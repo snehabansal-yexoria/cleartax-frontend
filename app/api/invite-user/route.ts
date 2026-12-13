@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCoreApiBearerFromRequest, sendInviteEmail } from "@/src/lib/coreApi";
 import { verifyToken } from "@/src/lib/verifyToken";
 import { inviteUser, type InviteVerifiedToken } from "@/src/lib/invitations";
-import { APP_BASE_URL } from "@/src/lib/appConfig";
+import { APP_BASE_URL, TRIAL_INVITE_NOTE, TRIAL_LOCKS } from "@/src/lib/appConfig";
 
 export async function POST(req: Request) {
   try {
@@ -24,6 +24,11 @@ export async function POST(req: Request) {
 
     const apiToken = getCoreApiBearerFromRequest(req, "");
     const body = await req.json();
+
+    // Trial: client invites are handled by the Yexoria team (see TRIAL_LOCKS).
+    if (TRIAL_LOCKS && String(body.role || "").trim().toLowerCase() === "client") {
+      return NextResponse.json({ error: TRIAL_INVITE_NOTE }, { status: 403 });
+    }
 
     const result = await inviteUser({
       inviter: decoded,

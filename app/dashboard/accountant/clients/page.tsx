@@ -9,7 +9,7 @@ import {
   announceDropdownOpen,
   isDropdownRegistryEvent,
 } from "../../../../src/lib/dropdownRegistry";
-import { SHOW_INVITE_CREDENTIALS } from "../../../../src/lib/appConfig";
+import { SHOW_INVITE_CREDENTIALS, TRIAL_INVITE_NOTE, TRIAL_LOCKS } from "../../../../src/lib/appConfig";
 import { PhoneInput, validatePhone } from "../../../components/PhoneInput";
 import { formatDateAU } from "@/src/lib/dates";
 
@@ -307,7 +307,7 @@ function AccountantClientsContent() {
   const phoneInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (searchParams.get("invite") === "1") {
+    if (!TRIAL_LOCKS && searchParams.get("invite") === "1") {
       setInviteSuccess(false);
       setInviteDrawerOpen(true);
     }
@@ -693,23 +693,27 @@ function AccountantClientsContent() {
           <p>Manage and view your property clients</p>
         </div>
 
-        <button
-          type="button"
-          className="accountant-primary-cta"
-          onClick={() => {
-            setTemporaryPassword("");
-            setInviteLink("");
-            setInviteSuccess(false);
-            setInviteDrawerOpen(true);
-            setInviteError("");
-          }}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 5v14" />
-            <path d="M5 12h14" />
-          </svg>
-          Invite Client
-        </button>
+        {TRIAL_LOCKS ? (
+          <p className="accountant-trial-note" style={{ margin: 0, fontSize: "13px", color: "#5A6290", maxWidth: "280px", lineHeight: 1.4 }}>{TRIAL_INVITE_NOTE}</p>
+        ) : (
+          <button
+            type="button"
+            className="accountant-primary-cta"
+            onClick={() => {
+              setTemporaryPassword("");
+              setInviteLink("");
+              setInviteSuccess(false);
+              setInviteDrawerOpen(true);
+              setInviteError("");
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14" />
+              <path d="M5 12h14" />
+            </svg>
+            Invite Client
+          </button>
+        )}
       </div>
 
       <div className="accountant-client-tabs">
@@ -888,6 +892,37 @@ function AccountantClientsContent() {
                 </button>
               ) : currentTab === "mine" ? (
                 <>
+                  {TRIAL_LOCKS ? (
+                    <p className="accountant-trial-note" style={{ margin: 0, fontSize: "13px", color: "#5A6290", maxWidth: "280px", lineHeight: 1.4 }}>{TRIAL_INVITE_NOTE}</p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTemporaryPassword("");
+                        setInviteLink("");
+                        setInviteSuccess(false);
+                        setInviteDrawerOpen(true);
+                        setInviteError("");
+                      }}
+                      className="inline-flex items-center justify-center gap-2 px-[18px] py-[10px] text-sm font-semibold rounded-xl bg-[#2f3b82] text-white hover:bg-[#37489c] active:bg-[#252f69] transition-colors duration-200 cursor-pointer shadow-sm"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        className="w-4 h-4"
+                      >
+                        <path d="M12 5v14" />
+                        <path d="M5 12h14" />
+                      </svg>
+                      Invite Client
+                    </button>
+                  )}
+                </>
+              ) : TRIAL_LOCKS ? (
+                  <p className="accountant-trial-note" style={{ margin: 0, fontSize: "13px", color: "#5A6290", maxWidth: "280px", lineHeight: 1.4 }}>{TRIAL_INVITE_NOTE}</p>
+                ) : (
                   <button
                     type="button"
                     onClick={() => {
@@ -911,32 +946,7 @@ function AccountantClientsContent() {
                     </svg>
                     Invite Client
                   </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTemporaryPassword("");
-                    setInviteLink("");
-                    setInviteSuccess(false);
-                    setInviteDrawerOpen(true);
-                    setInviteError("");
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-[18px] py-[10px] text-sm font-semibold rounded-xl bg-[#2f3b82] text-white hover:bg-[#37489c] active:bg-[#252f69] transition-colors duration-200 cursor-pointer shadow-sm"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    className="w-4 h-4"
-                  >
-                    <path d="M12 5v14" />
-                    <path d="M5 12h14" />
-                  </svg>
-                  Invite Client
-                </button>
-              )}
+                )}
             </div>
           </div>
         ) : (

@@ -23,6 +23,7 @@ import live from "../../public/live.svg";
 import analytics from "../../public/analytics.svg";
 import users from "../../public/users.svg";
 import realTime from "../../public/real-time.svg";
+import { TRIAL_FORGOT_NOTE, TRIAL_LOCKS } from "@/src/lib/appConfig";
 
 interface PendingChallenge {
   session: string;
@@ -827,12 +828,16 @@ export default function ClientLoginComponent() {
                           </button>
                         </div>
                         <div style={{ textAlign: "center" }}>
-                          <Link
-                            href="/login/forgot-password?role=client"
-                            style={{ color: "#2f3c82", fontWeight: 600, fontSize: "0.95rem" }}
-                          >
-                            Forgot password?
-                          </Link>
+                          {TRIAL_LOCKS ? (
+                            <span style={{ color: "#5A6290", fontWeight: 500, fontSize: "0.9rem" }}>{TRIAL_FORGOT_NOTE}</span>
+                          ) : (
+                            <Link
+                              href="/login/forgot-password?role=client"
+                              style={{ color: "#2f3c82", fontWeight: 600, fontSize: "0.95rem" }}
+                            >
+                              Forgot password?
+                            </Link>
+                          )}
                         </div>
                       </form>
                     )}
@@ -1357,6 +1362,9 @@ export default function ClientLoginComponent() {
                       )}
 
                       <div style={{ textAlign: "right", marginTop: "6px" }}>
+                        {TRIAL_LOCKS ? (
+                          <span style={{ color: "#5A6290", fontSize: "0.82rem", fontWeight: 500 }}>{TRIAL_FORGOT_NOTE}</span>
+                        ) : (
                         <Link
                           href="/login/forgot-password?role=client"
                           style={{
@@ -1368,6 +1376,7 @@ export default function ClientLoginComponent() {
                         >
                           Forget password?
                         </Link>
+                        )}
                       </div>
                     </div>
 

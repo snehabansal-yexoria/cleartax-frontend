@@ -9,6 +9,7 @@ import { formatCurrency } from "@/src/lib/currency";
 import { fetchReportTimeline } from "./reports/reportsApi";
 import type { ReportTimelineEvent } from "./reports/reportsApi";
 import { brandName } from "@/app/components/brandName";
+import { TRIAL_LOCKS } from "@/src/lib/appConfig";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -348,16 +349,18 @@ export default function AccountantPage() {
               <p className="accountant-eyebrow">
                 {invitationPending === 1 ? "Invitation Pending" : "Invitations Pending"}
               </p>
-              <Link
-                href="/dashboard/accountant/clients?invite=1"
-                className="accountant-summary-card-action"
-                title="Invite Client"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="12" y1="5" x2="12" y2="19"></line>
-                  <line x1="5" y1="12" x2="19" y2="12"></line>
-                </svg>
-              </Link>
+              {!TRIAL_LOCKS && (
+                <Link
+                  href="/dashboard/accountant/clients?invite=1"
+                  className="accountant-summary-card-action"
+                  title="Invite Client"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </Link>
+              )}
             </div>
             <div className="accountant-summary-card-body">
               <h2>{invitationPending}</h2>

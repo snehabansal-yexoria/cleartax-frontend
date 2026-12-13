@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getSession } from "@/src/lib/session";
 import "./yexoria-buddy.css";
+import { TRIAL_INVITE_NOTE, TRIAL_LOCKS } from "@/src/lib/appConfig";
 
 /* ------------------------------------------------------------------ types */
 
@@ -78,12 +79,16 @@ async function getJson<T>(path: string, token: string, signal: AbortSignal): Pro
 // buddy-mode: the buddy runs three fixed pointers per role. Anything else gets
 // a "coming soon" card (SOON_LINES below).
 const SUGGESTIONS: Record<BuddyRole, string[]> = {
-  accountant: ["How many clients do I have?", "Find client Priya", "Invite a new client"],
+  accountant: TRIAL_LOCKS
+    ? ["How many clients do I have?", "Find client Priya"]
+    : ["How many clients do I have?", "Find client Priya", "Invite a new client"],
   client: ["List my entities", "Add a new entity", "Add a transaction"],
 };
 
 const CAPABILITIES: Record<BuddyRole, string> = {
-  accountant: "Right now I can summarise your clients, find a client, or start a client invite.",
+  accountant: TRIAL_LOCKS
+    ? "Right now I can summarise your clients or find a client."
+    : "Right now I can summarise your clients, find a client, or start a client invite.",
   client: "Right now I can list your entities, start a new entity, or start a new transaction.",
 };
 
@@ -135,7 +140,7 @@ function planFor(role: BuddyRole, raw: string): Plan | null {
         ],
       };
     }
-    if (has("invite")) {
+    if (has("invite") && !TRIAL_LOCKS) {
       return go("the invite form", "/dashboard/accountant/clients?invite=1", "Starting a client invite");
     }
     if (find) {
@@ -226,7 +231,9 @@ const CHIPS: Record<BuddyRole, Chip[]> = {
   accountant: [
     { icon: "chart", tone: "navy", title: "Client summary", command: "How many clients do I have?" },
     { icon: "search", tone: "sage", title: "Find a client", command: "Find client " },
-    { icon: "invite", tone: "gold", title: "Invite a client", command: "Invite a new client" },
+    TRIAL_LOCKS
+      ? { icon: "invite", tone: "gold", title: "Chase missing documents", command: "Remind clients about missing documents", soon: true }
+      : { icon: "invite", tone: "gold", title: "Invite a client", command: "Invite a new client" },
     { icon: "spark", tone: "plum", title: "Explain a report", command: "Explain my P&L report", soon: true },
   ],
   client: [
@@ -464,6 +471,15 @@ export default function YexoriaBuddy({ role, email }: { role: BuddyRole; email?:
       setMenuOpen(false);
       const userMsg: Message = { id: uid(), kind: "user", text: attached ? `${text || "Can you read this file?"}\nAttached: ${attached}` : text };
       const plan = attached ? null : planFor(role, text);
+
+      if (!plan && TRIAL_LOCKS && role === "accountant" && /\binvit/i.test(text)) {
+        setMessages((l) => [
+          ...l,
+          userMsg,
+          { id: uid(), kind: "buddy", text: `${TRIAL_INVITE_NOTE} Contact the Yexoria team and we'll add the client for you.`, chips: SUGGESTIONS[role] },
+        ]);
+        return;
+      }
 
       if (!plan) {
         const greetingOnly = !attached && /^(hi|hello|hey|help)\b/i.test(text);

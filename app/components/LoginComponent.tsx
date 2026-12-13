@@ -22,6 +22,7 @@ import live from "../../public/live.svg";
 import analytics from "../../public/analytics.svg";
 import users from "../../public/users.svg";
 import realTime from "../../public/real-time.svg";
+import { TRIAL_FORGOT_NOTE, TRIAL_LOCKS } from "@/src/lib/appConfig";
 
 // Carries the Cognito Session token + username between an interrupted login and
 // the challenge step that completes it (TOTP, email OTP, new password).
@@ -794,12 +795,16 @@ export default function LoginComponent({
                       </button>
                     </div>
                     <div style={{ textAlign: "center" }}>
-                      <Link
-                        href={`/login/forgot-password?role=${encodeURIComponent(role)}`}
-                        style={{ color: "#2f3c82", fontWeight: 600, fontSize: "0.95rem" }}
-                      >
-                        Forgot password?
-                      </Link>
+                      {TRIAL_LOCKS ? (
+                        <span style={{ color: "#5A6290", fontWeight: 500, fontSize: "0.9rem" }}>{TRIAL_FORGOT_NOTE}</span>
+                      ) : (
+                        <Link
+                          href={`/login/forgot-password?role=${encodeURIComponent(role)}`}
+                          style={{ color: "#2f3c82", fontWeight: 600, fontSize: "0.95rem" }}
+                        >
+                          Forgot password?
+                        </Link>
+                      )}
                     </div>
                   </form>
                 )}
