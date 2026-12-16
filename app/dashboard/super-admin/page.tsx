@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
+import { ActionTimingCard } from "../_console/components/ActionTiming";
 import { ChangeAdminDialog } from "../_console/components/ChangeAdminDialog";
 import { DataTable } from "../_console/components/DataTable";
 import { ExportMenu } from "../_console/components/ExportMenu";
@@ -23,6 +24,7 @@ import {
 } from "../_console/components/ui";
 import { formatCompactMoney, formatDate, formatNumber } from "../_console/lib/format";
 import { lastTwelveMonths, orgMetrics, platformMetrics } from "../_console/lib/sampleData";
+import { ACTIONS } from "../_console/lib/securityLogs";
 import {
   adminChanges,
   currentAdmin,
@@ -180,6 +182,8 @@ export default function SuperAdminDashboardPage() {
         <Kpi label="Properties" loading={loading} value={pending(totals?.properties)} hint={pendingHint(`${formatNumber(totals?.entities)} entities`)} />
         <Kpi label="Equity managed" loading={loading} value={pending(totals?.equity, true)} hint={pendingHint("total portfolio equity")} />
       </KpiGrid>
+
+      <ActionTimingCard rows={ACTIONS} />
 
       <div className="cpc-grid-2">
         <Card
