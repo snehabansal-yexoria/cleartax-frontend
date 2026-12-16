@@ -29,7 +29,7 @@ export default function OrganisationWorkspacePage() {
 
   const areas = [
     { title: "Users & roles", text: "Create, disable, reactivate, assign Admin and other roles", href: workspacePath(orgId, "users") },
-    { title: "Data settings & values", text: "Account codes, categories and sub-categories in use here, and what the admin can change", href: workspacePath(orgId, "data-settings") },
+    { title: "Data settings & values", text: "Account codes, categories and sub-categories in use here (view only)", href: workspacePath(orgId, "data-settings") },
     { title: "Organisation details", text: "Admin, address and admin history", href: `/dashboard/super-admin/organisations/${encodeURIComponent(orgId)}` },
   ];
 
