@@ -2,6 +2,7 @@
 
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { exportCsv, exportXlsx, type ExportColumn } from "../_components/ExportMenu";
+import { LOCKED_MESSAGE, isLockedValue } from "../../_console/lib/lockedValues";
 
 // ============================================================================
 // Types & sample data
@@ -11,7 +12,7 @@ import { exportCsv, exportXlsx, type ExportColumn } from "../_components/ExportM
 type ListId = "categories" | "sub-categories" | "account-codes" | "property-types" | "property-statuses" | "entity-types" | "document-types" | "modes";
 type Item = { id: string; name: string; type?: string; used: number };
 type DataList = { id: ListId; label: string; noun: string; hasType?: boolean; items: Item[] };
-type Toast = { id: number; message: string; undo?: () => void };
+type Toast = { id: number; message: string; undo?: () => void; info?: boolean };
 
 const mk = (prefix: string, rows: [string, number, string?][]): Item[] =>
   rows.map(([name, used, type], index) => ({ id: `${prefix}-${index}`, name, used, type }));
@@ -60,6 +61,24 @@ const btnSm = "px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs f
 const btnDangerSm = "px-3 py-1.5 border border-red-200 bg-red-50 rounded-lg text-xs font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer";
 const inputClass = "h-10 px-3.5 border border-slate-200 rounded-lg text-[13px] text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-sans";
 const labelClass = "text-[11px] font-bold text-slate-400 uppercase tracking-wider";
+
+function LockIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
+
+function InfoIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8h.01" />
+    </svg>
+  );
+}
 
 // ============================================================================
 // Dialog shell
@@ -112,9 +131,9 @@ export default function DataSettingsPage() {
   const list = lists.find((entry) => entry.id === activeId)!;
   const orderChanged = list.items.map((item) => item.id).join() !== savedOrder[activeId]?.join();
 
-  function toast(message: string, undo?: () => void) {
+  function toast(message: string, undo?: () => void, info?: boolean) {
     const id = ++toastId.current;
-    setToasts((all) => [...all, { id, message, undo }]);
+    setToasts((all) => [...all, { id, message, undo, info }]);
     window.setTimeout(() => setToasts((all) => all.filter((entry) => entry.id !== id)), 4500);
   }
 
@@ -224,6 +243,8 @@ export default function DataSettingsPage() {
   }
 
   const total = list.items.reduce((sum, item) => sum + item.used, 0);
+  const lockedCount = list.items.filter((item) => isLockedValue(activeId, item.name)).length;
+  const explainLock = (item: Item) => toast(`“${item.name}”: ${LOCKED_MESSAGE}`, undefined, true);
   const deleteTargets = deleting ? list.items.filter((item) => item.id !== deleting.item.id) : [];
   const deleteReady = deleting ? (deleting.item.used === 0 || (deleting.moveTo && deleting.confirm.trim() === "DELETE")) : false;
 
@@ -276,6 +297,18 @@ export default function DataSettingsPage() {
             </button>
           </div>
 
+          {lockedCount ? (
+            <div className="mx-6 mb-3 flex items-start gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-[13px] text-slate-700">
+              <LockIcon className="w-4 h-4 mt-0.5 text-slate-500 shrink-0" />
+              <span>
+                <strong className="text-slate-900">
+                  {lockedCount} locked {lockedCount === 1 ? list.noun : `${list.noun.replace(/y$/, "ie")}s`}.
+                </strong>{" "}
+                The app&apos;s logic depends on them, so they can&apos;t be edited or deleted here. Ask your super admin or IT team to change them.
+              </span>
+            </div>
+          ) : null}
+
           {orderChanged ? (
             <div className="mx-6 mb-3 flex justify-between items-center gap-3 flex-wrap bg-blue-50 border border-blue-100 rounded-xl px-4 py-2.5">
               <span className="text-[13px] text-slate-700">
@@ -295,6 +328,7 @@ export default function DataSettingsPage() {
           <div className="flex flex-col gap-1.5 px-6 pb-5" onDragEnd={() => setDragId(null)}>
             {list.items.map((item, index) => {
               const isLifted = item.id === lifted || item.id === dragId;
+              const locked = isLockedValue(activeId, item.name);
               return (
                 <div
                   key={item.id}
@@ -319,7 +353,15 @@ export default function DataSettingsPage() {
                     </svg>
                   </span>
                   <span className="w-6 text-right text-xs text-slate-400 tabular-nums">{index + 1}</span>
-                  <span className="flex-1 font-medium text-slate-900">{item.name}</span>
+                  <span className="flex-1 font-medium text-slate-900 flex items-center gap-2">
+                    {item.name}
+                    {locked ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-slate-100 text-slate-600">
+                        <LockIcon className="w-3 h-3" />
+                        Locked
+                      </span>
+                    ) : null}
+                  </span>
                   {item.type ? <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">{item.type}</span> : null}
                   <span className="w-36 text-right text-xs text-slate-500">{item.used.toLocaleString("en-AU")} in use</span>
                   <div className="flex gap-1.5">
@@ -329,16 +371,31 @@ export default function DataSettingsPage() {
                     <button type="button" className={btnSm} aria-label={`Move ${item.name} down`} disabled={index === list.items.length - 1} onClick={() => move(index, index + 1)}>
                       ↓
                     </button>
-                    <button type="button" className={btnSm} onClick={() => setEditing({ item, name: item.name, type: item.type ?? "Expense" })}>
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className={btnDangerSm}
-                      onClick={() => setDeleting({ item, moveTo: list.items.find((entry) => entry.id !== item.id)?.id ?? "", confirm: "" })}
-                    >
-                      Delete
-                    </button>
+                    {locked ? (
+                      <button
+                        type="button"
+                        className={`${btnSm} inline-flex items-center gap-1.5`}
+                        aria-label={`Why ${item.name} is locked`}
+                        title={LOCKED_MESSAGE}
+                        onClick={() => explainLock(item)}
+                      >
+                        <InfoIcon className="w-3.5 h-3.5" />
+                        Why locked?
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" className={btnSm} onClick={() => setEditing({ item, name: item.name, type: item.type ?? "Expense" })}>
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className={btnDangerSm}
+                          onClick={() => setDeleting({ item, moveTo: list.items.find((entry) => entry.id !== item.id)?.id ?? "", confirm: "" })}
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -527,8 +584,8 @@ export default function DataSettingsPage() {
       {/* Toasts */}
       <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3">
         {toasts.map((entry) => (
-          <div key={entry.id} className="flex items-center gap-3 bg-slate-900 text-white px-4 py-3.5 rounded-xl shadow-xl min-w-[300px] border border-slate-800 text-sm font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+          <div key={entry.id} className="flex items-center gap-3 bg-slate-900 text-white px-4 py-3.5 rounded-xl shadow-xl min-w-[300px] max-w-[420px] border border-slate-800 text-sm font-medium">
+            {entry.info ? <InfoIcon className="w-4 h-4 text-sky-300 shrink-0" /> : <span className="w-2 h-2 rounded-full bg-emerald-400" />}
             <span className="flex-1">{entry.message}</span>
             {entry.undo ? (
               <button

@@ -3,7 +3,7 @@
  * platform audit log. None of these have backend endpoints yet, so the
  * screens show this data (switched off with SHOW_SAMPLE_DATA).
  */
-import { SHOW_SAMPLE_DATA } from "./sampleData";
+import { SHOW_SAMPLE_DATA, seededRandom } from "./sampleData";
 
 export { SHOW_SAMPLE_DATA };
 
@@ -60,81 +60,164 @@ export function sampleUsers(orgEmail: string | null | undefined): WsUser[] {
   }));
 }
 
-/* ------------------------------------------------------- permissions */
+/* ------------------------------------------- data settings & values */
 
-export type Access = "none" | "view" | "edit";
-export type Toggle = "on" | "off";
-export const ROLES = ["Admin", "Relationship manager", "Accountant", "Client"] as const;
+export type ListId =
+  | "categories"
+  | "sub-categories"
+  | "account-codes"
+  | "property-types"
+  | "property-statuses"
+  | "entity-types"
+  | "document-types"
+  | "modes";
 
-export type PermissionTable = {
-  screens: { name: string; desc: string; values: Access[] }[];
-  reports: { name: string; desc: string; values: Toggle[] }[];
-  exports: { name: string; desc: string; values: Toggle[] }[];
+export type ListValue = {
+  id: string;
+  name: string;
+  /** Account codes only. */
+  code?: string;
+  /** Transaction categories only: Revenue, Expense or Capital. */
+  type?: string;
+  /** Sub-categories only: the category it sits under. */
+  parent?: string;
+  used: number;
+  changedAt: string;
+  changedBy: string;
 };
 
-export const DEFAULT_PERMISSIONS: PermissionTable = {
-  screens: [
-    { name: "Dashboard", desc: "Organisation overview", values: ["edit", "view", "view", "view"] },
-    { name: "Clients", desc: "Client list and client detail", values: ["edit", "edit", "edit", "none"] },
-    { name: "Accountants", desc: "Accountant list and reports", values: ["edit", "view", "none", "none"] },
-    { name: "Transactions", desc: "All transactions and reconciliation", values: ["edit", "view", "edit", "view"] },
-    { name: "Properties & entities", desc: "Portfolio records", values: ["edit", "view", "edit", "view"] },
-    { name: "Documents", desc: "Document vault", values: ["edit", "view", "edit", "edit"] },
-    { name: "Data settings", desc: "Dropdown lists and account codes", values: ["edit", "none", "none", "none"] },
-    { name: "Audit trail", desc: "Who changed what", values: ["view", "view", "none", "none"] },
-    { name: "Access control", desc: "Sign-ins, reset password, remove access", values: ["edit", "none", "none", "none"] },
-  ],
-  reports: [
-    { name: "Portfolio report", desc: "Equity, value and growth", values: ["on", "on", "on", "on"] },
-    { name: "Transactions report", desc: "By category, by accountant", values: ["on", "on", "on", "off"] },
-    { name: "Properties report", desc: "Status and yield", values: ["on", "on", "on", "on"] },
-    { name: "Entities report", desc: "Trusts, companies, SMSFs", values: ["on", "on", "on", "off"] },
-    { name: "Accountant efficiency", desc: "Output and reconciliation", values: ["on", "on", "off", "off"] },
-  ],
-  exports: [
-    { name: "Clients list", desc: "CSV / Excel", values: ["on", "on", "off", "off"] },
-    { name: "Transactions", desc: "CSV / Excel", values: ["on", "on", "on", "off"] },
-    { name: "Reports", desc: "CSV / Excel / PDF", values: ["on", "on", "off", "off"] },
-    { name: "Audit trail", desc: "CSV / Excel", values: ["on", "off", "off", "off"] },
-    { name: "Data settings lists", desc: "CSV", values: ["on", "off", "off", "off"] },
-  ],
+export type OrgList = {
+  id: ListId;
+  name: string;
+  noun: string;
+  add: boolean;
+  edit: boolean;
+  del: boolean;
+  values: ListValue[];
 };
 
-export const ROLE_HEADCOUNT = [1, 3, 12, 84];
+export const CATEGORY_TYPES = ["Revenue", "Expense", "Capital"];
 
-export const SAMPLE_EXCEPTIONS = [
-  { person: "Satnam Singh", role: "Accountant", kind: "allow", text: "Can export", what: "Transactions report", by: "Sam Carter · 3 Oct" },
-  { person: "Michael Chen", role: "Accountant", kind: "block", text: "Can’t open", what: "Bank accounts", by: "Org admin · 28 Sept" },
-  { person: "Rahul Mehta", role: "Relationship manager", kind: "allow", text: "Can edit", what: "Clients in his team only", by: "Sam Carter · 12 Sept" },
-] as const;
+type Seed = { id: ListId; name: string; noun: string; add: boolean; edit: boolean; del: boolean; rows: [string, number, string?][] };
 
-/* ------------------------------------------------- master-data rules */
-
-export type ListRule = { name: string; values: number; protectedCount: number; add: boolean; edit: boolean; del: boolean };
-
-export const DEFAULT_LIST_RULES: ListRule[] = [
-  { name: "Transaction categories", values: 9, protectedCount: 4, add: true, edit: true, del: false },
-  { name: "Sub-categories", values: 24, protectedCount: 0, add: true, edit: true, del: true },
-  { name: "Account codes", values: 38, protectedCount: 31, add: true, edit: false, del: false },
-  { name: "Property types", values: 4, protectedCount: 4, add: false, edit: false, del: false },
-  { name: "Property statuses", values: 6, protectedCount: 2, add: true, edit: true, del: false },
-  { name: "Entity types", values: 6, protectedCount: 6, add: false, edit: false, del: false },
-  { name: "Document types", values: 6, protectedCount: 0, add: true, edit: true, del: true },
-  { name: "Modes of transaction", values: 5, protectedCount: 0, add: true, edit: true, del: true },
+const LIST_SEEDS: Seed[] = [
+  {
+    id: "categories",
+    name: "Transaction categories",
+    noun: "category",
+    add: true,
+    edit: true,
+    del: false,
+    rows: [
+      ["Rental income", 1842, "Revenue"],
+      ["Other income", 214, "Revenue"],
+      ["Interest / loan repayments", 512, "Expense"],
+      ["Maintenance", 684, "Expense"],
+      ["Management fees", 312, "Expense"],
+      ["Rates & strata", 602, "Expense"],
+      ["Insurance", 96, "Expense"],
+      ["Other expenses", 187, "Expense"],
+      ["Land tax", 0, "Expense"],
+    ],
+  },
+  {
+    id: "sub-categories",
+    name: "Sub-categories",
+    noun: "sub-category",
+    add: true,
+    edit: true,
+    del: true,
+    rows: [
+      ["Repairs", 402, "Maintenance"],
+      ["Gardening", 0, "Maintenance"],
+      ["Pest control", 61, "Maintenance"],
+      ["Council rates", 284, "Rates & strata"],
+      ["Body corporate", 318, "Rates & strata"],
+      ["Water rates", 211, "Rates & strata"],
+      ["Landlord insurance", 74, "Insurance"],
+      ["Letting fees", 58, "Management fees"],
+    ],
+  },
+  {
+    id: "account-codes",
+    name: "Account codes",
+    noun: "account code",
+    add: true,
+    edit: false,
+    del: false,
+    rows: [
+      ["Gross rent", 1790, "4000"],
+      ["Other rental income", 214, "4010"],
+      ["Body corporate fees", 318, "6110"],
+      ["Council rates", 284, "6140"],
+      ["Interest on loans", 512, "6180"],
+      ["Repairs & maintenance", 684, "6230"],
+      ["Travel to inspect property", 12, "6260"],
+      ["Land tax", 0, "6420"],
+    ],
+  },
+  { id: "property-types", name: "Property types", noun: "property type", add: false, edit: false, del: false, rows: [["House", 92], ["Apartment", 71], ["Townhouse", 38], ["Commercial", 17]] },
+  {
+    id: "property-statuses",
+    name: "Property statuses",
+    noun: "property status",
+    add: true,
+    edit: true,
+    del: false,
+    rows: [["Rented", 141], ["Vacant", 19], ["Available for rent", 12], ["Self occupied", 23], ["Listed for sale", 9], ["Under renovation", 14]],
+  },
+  { id: "entity-types", name: "Entity types", noun: "entity type", add: false, edit: false, del: false, rows: [["Individual", 48], ["Trust", 39], ["Company", 22], ["SMSF", 18], ["Partnership", 11], ["Joint", 5]] },
+  {
+    id: "document-types",
+    name: "Document types",
+    noun: "document type",
+    add: true,
+    edit: true,
+    del: true,
+    rows: [["Bank statement", 512], ["Invoice", 301], ["Rates notice", 122], ["Lease agreement", 84], ["Insurance policy", 49], ["Depreciation schedule", 26]],
+  },
+  { id: "modes", name: "Modes of transaction", noun: "mode", add: true, edit: true, del: true, rows: [["Bank transfer", 3204], ["Direct debit", 942], ["Card", 488], ["Cash", 61], ["Cheque", 12]] },
 ];
 
-export type AccountCode = { code: string; name: string; ato: string; used: number; isProtected: boolean };
+/**
+ * The lists one organisation uses, with when its admin last changed each value.
+ * Sample data until a per-organisation data-settings API exists: counts and
+ * change dates vary by organisation but stay the same between visits.
+ */
+export function orgLists(orgId: string, adminName: string | null | undefined, now = new Date()): OrgList[] {
+  if (!SHOW_SAMPLE_DATA) return [];
+  const random = seededRandom(`lists:${orgId}`);
+  const editor = adminName || "Organisation admin";
+  const scale = 0.4 + random() * 1.2;
+  return LIST_SEEDS.map((seed) => ({
+    id: seed.id,
+    name: seed.name,
+    noun: seed.noun,
+    add: seed.add,
+    edit: seed.edit,
+    del: seed.del,
+    values: seed.rows.map(([name, used, extra], index) => {
+      const daysAgo = Math.round(random() * 420);
+      const changedAt = new Date(now.getTime() - daysAgo * 86_400_000);
+      changedAt.setHours(9 + Math.floor(random() * 8), Math.floor(random() * 60), 0, 0);
+      return {
+        id: `${seed.id}-${index}`,
+        name,
+        code: seed.id === "account-codes" ? extra : undefined,
+        type: seed.id === "categories" ? extra : undefined,
+        parent: seed.id === "sub-categories" ? extra : undefined,
+        used: Math.round(used * scale),
+        changedAt: changedAt.toISOString(),
+        changedBy: editor,
+      };
+    }),
+  }));
+}
 
-export const DEFAULT_CODES: AccountCode[] = [
-  { code: "4000", name: "Gross rent", ato: "Gross rent", used: 1790, isProtected: true },
-  { code: "6110", name: "Body corporate fees", ato: "Body corporate fees and charges", used: 318, isProtected: true },
-  { code: "6140", name: "Council rates", ato: "Council rates", used: 284, isProtected: true },
-  { code: "6180", name: "Interest on loans", ato: "Interest on loans", used: 512, isProtected: true },
-  { code: "6230", name: "Repairs & maintenance", ato: "Repairs and maintenance", used: 684, isProtected: true },
-  { code: "6420", name: "Land tax", ato: "Land tax", used: 0, isProtected: false },
-  { code: "6430", name: "Strata special levy", ato: "Body corporate fees and charges", used: 0, isProtected: false },
-  { code: "6260", name: "Travel to inspect property", ato: "Not deductible (residential)", used: 12, isProtected: true },
-];
+/** Newest change in a list, for the "last changed" column. */
+export function lastChange(list: OrgList) {
+  return list.values.reduce<ListValue | null>((latest, value) => (!latest || value.changedAt > latest.changedAt ? value : latest), null);
+}
 
 /* ----------------------------------------------------------- audit */
 
@@ -173,13 +256,13 @@ export const SAMPLE_AUDIT: AuditEvent[] = SHOW_SAMPLE_DATA
       E(2, 0, "13:58", "Export", "Harbour Tax Partners", "James O’Neill", "Admin", "Transactions report · FY 25–26", "Reports", "—", "transactions.xlsx · 4,210 rows"),
       E(3, 0, "12:40", "Failed access", "Coastal Ledger Group", "grace@coastalledger.com.au", "Accountant", "Wrong password, 3 attempts", "Sign-in", "—", "Locked for 15 min"),
       E(4, 0, "11:05", "Data change", "Sunrise Accounting Co.", "Priya Kapoor", "Admin", "Transaction categories · order", "Data settings", "Maintenance 3rd", "Maintenance 4th"),
-      E(5, 0, "10:31", "Admin action", "Swan River Advisory", "Sam Carter", "Super admin", "Permission · Accountant · Exports", "Permissions", "Clients list: Off", "Clients list: Allowed"),
+      E(5, 0, "10:31", "Admin action", "Swan River Advisory", "Sam Carter", "Super admin", "Account code 6430 · Strata special levy added", "Data settings", "—", "6430 · Strata special levy"),
       E(6, 0, "09:47", "Failed access", "Sunrise Accounting Co.", "michael@sunrise.com.au", "Accountant", "Opened Bank accounts without permission", "Permissions", "—", "Blocked"),
       E(7, 0, "09:12", "Data change", "Sunrise Accounting Co.", "Akash Sharma", "Accountant", "TXN-1842 · 4 Park Ave", "Transactions", "Unclassified", "Maintenance · $850"),
-      E(8, 1, "18:20", "Admin action", "Capital Ledger Co.", "Sam Carter", "Super admin", "Organisation suspended", "Organisations", "Active", "Suspended"),
+      E(8, 1, "18:20", "Admin action", "Capital Ledger Co.", "Sam Carter", "Super admin", "Admin changed", "Organisations", "Anita Desai", "Ravi Iyer"),
       E(9, 1, "16:02", "Export", "Sunrise Accounting Co.", "Priya Kapoor", "Admin", "Accountant efficiency", "Reports", "—", "efficiency.pdf"),
-      E(10, 1, "15:40", "Admin action", "Sunrise Accounting Co.", "Sam Carter", "Super admin", "Account code 4000 protected", "Master-data rules", "Editable", "Protected"),
-      E(11, 1, "11:18", "Sign-in", "Adelaide Hills Accounting", "priya@adelaidehills.com.au", "Admin", "First sign-in", "Sign-in", "Invited", "Active"),
+      E(10, 1, "15:40", "Admin action", "Sunrise Accounting Co.", "Sam Carter", "Super admin", "Sub-categories · rules", "Data settings", "Admin can delete: Locked", "Admin can delete: Allowed"),
+      E(11, 1, "11:18", "Sign-in", "Adelaide Hills Accounting", "priya@adelaidehills.com.au", "Admin", "First sign-in", "Sign-in", "—", "Signed in"),
       E(12, 3, "09:30", "Data change", "Harbour Tax Partners", "Mei Lin", "Accountant", "Property 12 Bay St · status", "Properties", "Vacant", "Rented"),
       E(13, 9, "17:05", "Admin action", "Coastal Ledger Group", "Sam Carter", "Super admin", "Role changed · Hannah Scott", "Users & roles", "Accountant", "Relationship manager"),
       E(14, 21, "10:12", "Export", "Swan River Advisory", "Oliver Brooks", "Admin", "Clients list", "Clients", "—", "clients.csv · 168 rows"),

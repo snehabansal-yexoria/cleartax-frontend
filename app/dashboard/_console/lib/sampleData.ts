@@ -40,6 +40,11 @@ function rng(seed: string) {
   };
 }
 
+/** A stable random sequence for a seed, for sample data elsewhere in the console. */
+export function seededRandom(seed: string) {
+  return rng(seed);
+}
+
 function between(random: () => number, min: number, max: number) {
   return Math.round(min + random() * (max - min));
 }

@@ -1742,6 +1742,11 @@ export default function AccountantReconciliationSessionPage() {
       // cannot emit a partial draft, so there is nothing to validate here.
       Object.assign(postBody, assetRequestFields(categorizeAssetDraft));
 
+      // The backend creates the transaction and confirms it against this bank
+      // line in one database transaction. Two separate calls left an unlinked
+      // transaction behind whenever the second failed, and the next Save then
+      // created a duplicate.
+      postBody.reconciliation_match = { reconciliation_id: reconId, bank_tx_index: bankTxIndex };
       const txRes = await fetch(`/api/entities/${entityId}/transactions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -1749,23 +1754,13 @@ export default function AccountantReconciliationSessionPage() {
       });
 
       if (!txRes.ok) {
+        if (txRes.status === 409) {
+          await reloadMatches();
+          setCategorizeError("This bank line was already reconciled.");
+          return;
+        }
         const body = await txRes.json().catch(() => ({})) as { message?: string };
         setCategorizeError(body.message ?? "Failed to create transaction.");
-        return;
-      }
-      const newTx = await txRes.json() as { id: string };
-
-      const matchRes = await fetch(
-        `/api/entities/${entityId}/reconciliations/${reconId}/matches`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ bankTxIndex, transactionId: newTx.id, status: "confirmed" }),
-        },
-      );
-      if (!matchRes.ok) {
-        const body = await matchRes.json().catch(() => ({})) as { message?: string };
-        setCategorizeError(body.message ?? "Failed to link match.");
         return;
       }
 
@@ -1925,6 +1920,8 @@ export default function AccountantReconciliationSessionPage() {
                   : {}),
               },
               splits: [{ property_id: bulkPropertyId, split_percentage: 100, split_gross_amount: gross }],
+              // Created and matched atomically; see doSaveCategorize.
+              reconciliation_match: { reconciliation_id: reconId, bank_tx_index: bankTxIndex },
               // One percentage across every selected line. Each line's own
               // business and personal amounts are derived by the backend from
               // its own total, so lines of different sizes each split correctly.
@@ -1934,16 +1931,6 @@ export default function AccountantReconciliationSessionPage() {
             }),
           });
           if (!txRes.ok) throw new Error("create failed");
-          const newTx = await txRes.json() as { id: string };
-          const matchRes = await fetch(
-            `/api/entities/${entityId}/reconciliations/${reconId}/matches`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-              body: JSON.stringify({ bankTxIndex, transactionId: newTx.id, status: "confirmed" }),
-            },
-          );
-          if (!matchRes.ok) throw new Error("match failed");
           succeededKeys.push(mkey(reconId, bankTxIndex));
         } catch {
           failedCount += 1;

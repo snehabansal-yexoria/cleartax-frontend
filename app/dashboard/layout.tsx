@@ -405,6 +405,17 @@ const adminMenuItems: PortalMenuItem[] = [
         <path d="M7 11V7a5 5 0 0 1 10 0v4" />
       </svg>
     ),
+  },  {
+    id: "security-logs",
+    href: "/dashboard/admin/security-logs",
+    label: "Security logs",
+    section: "CONFIGURATION",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+    ),
   },
 ];
 
@@ -479,6 +490,31 @@ const superAdminMenuItems: PortalMenuItem[] = [
     ),
   },
   {
+    id: "security-logs",
+    href: "/dashboard/super-admin/security-logs",
+    label: "Security logs",
+    section: "Platform",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+    ),
+  },
+  {
+    id: "action-timing",
+    href: "/dashboard/super-admin/action-timing",
+    label: "Action timing",
+    section: "Platform",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="13" r="8" />
+        <path d="M12 9v4l3 2" />
+        <path d="M9 2h6" />
+      </svg>
+    ),
+  },
+  {
     id: "profile",
     href: "/dashboard/super-admin/profile",
     label: "My profile",
@@ -547,21 +583,9 @@ function superAdminWorkspaceMenuItems(orgId: string): PortalMenuItem[] {
       ),
     },
     {
-      id: "ws-permissions",
-      href: `${base}/workspace/permissions`,
-      label: "Permissions",
-      section: "Control",
-      icon: (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="5" y="11" width="14" height="10" rx="2" />
-          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-        </svg>
-      ),
-    },
-    {
       id: "ws-data",
       href: `${base}/workspace/data-settings`,
-      label: "Data settings & rules",
+      label: "Data settings & values",
       section: "Control",
       icon: (
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1245,12 +1269,13 @@ export default function DashboardLayout({
     return (
       <div className={`accountant-shell${isClientPage ? " client-dashboard-shell" : ""}`}>
         <aside className={`hidden lg:flex w-[92px] hover:w-[272px] shrink-0 rounded-[24px] bg-gradient-to-b from-[#2e387a] to-[#2b3470] pt-7 pb-4 px-3.5 flex-col justify-between shadow-[0_30px_80px_rgba(28,38,92,0.2)] transition-all duration-300 ease-in-out group/sidebar z-30${
-          // Admin + super admin: pin the sidebar to the viewport height so it doesn't stretch
+          // Every role: pin the sidebar to the viewport height so it doesn't stretch
           // with long pages. Logo and footer stay put; only the menu scrolls,
           // and only when the window is too short to fit it.
-          adminLook ? " lg:sticky lg:top-4 lg:self-start lg:h-[calc(100vh-32px)] overflow-hidden !pt-5" : ""
+          " lg:sticky lg:top-4 lg:self-start lg:h-[calc(100vh-32px)] overflow-hidden"
+          }${adminLook ? " !pt-5" : ""
           }`}>
-          <div className={`flex flex-col w-full ${adminLook ? "gap-4 min-h-0 flex-1" : "gap-9"}`}>
+          <div className={`flex flex-col w-full min-h-0 flex-1 ${adminLook ? "gap-4" : "gap-9"}`}>
             <div className="flex items-center justify-start w-full px-1.5 h-12 shrink-0 overflow-hidden">
               <div className="flex items-center gap-3.5 w-full">
                 <div className="w-11 h-11 min-w-11 flex items-center justify-center rounded-xl bg-gradient-to-b from-[#fbb228] to-[#f4a117] text-[#24316e] shadow-lg shadow-[#f4a117]/20 [&>svg]:w-5 [&>svg]:h-5 [&>svg]:fill-none [&>svg]:stroke-current [&>svg]:stroke-[1.8] [&>svg]:stroke-round [&>svg]:stroke-linejoin">
@@ -1267,7 +1292,7 @@ export default function DashboardLayout({
               </div>
             </div>
 
-            <nav className={adminLook ? "flex flex-col gap-0.5 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "flex flex-col gap-2"}>
+            <nav className={`flex flex-col min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${adminLook ? "gap-0.5" : "gap-2"}`}>
               {(() => {
                 let currentSection = "";
                 return portalMenuItems.map((item, idx) => {
@@ -1467,16 +1492,16 @@ export default function DashboardLayout({
                       <Link
                         href={
                           role === "super_admin"
-                            ? "/dashboard/super-admin"
+                            ? "/dashboard/super-admin/profile"
                             : role === "admin"
-                              ? "/dashboard/admin"
+                              ? "/dashboard/admin/profile"
                               : "/dashboard/client"
                         }
                         className="accountant-profile-menu-item"
                         role="menuitem"
                         onClick={() => setIsAccountMenuOpen(false)}
                       >
-                        Dashboard
+                        {role === "super_admin" || role === "admin" ? "Profile" : "Dashboard"}
                       </Link>
                     )}
                     <button

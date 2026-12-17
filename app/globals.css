@@ -14921,6 +14921,22 @@ html.dark .transaction-document-drop__bottom-bar {
   background: linear-gradient(135deg, #f7b02b 0%, #f7941d 100%);
   border-radius: 12px;
   box-shadow: 0 4px 10px rgba(247, 148, 29, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #24316e;
+}
+
+/* The ClearPortfolio four-square mark, same as the desktop sidebar logo. */
+.m-db-logo-box svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .m-db-profile-info {
