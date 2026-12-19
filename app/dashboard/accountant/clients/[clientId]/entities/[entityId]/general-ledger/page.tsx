@@ -484,8 +484,8 @@ export default function GeneralLedgerPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {account.rows.map((row) => (
-                          <tr key={`${row.sourceKind}-${row.sourceId}`}>
+                        {account.rows.map((row, rowIndex) => (
+                          <tr key={`${row.sourceKind}-${row.sourceId}-${rowIndex}`}>
                             <td>{displayDateAU(row.date)}</td>
                             <td>
                               <span className="journal-status-chip">
