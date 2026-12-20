@@ -7,7 +7,6 @@ import { getSession } from "@/src/lib/session";
 import { StaticSelect } from "@/app/components/TransactionsFeature";
 import BalanceSheetReport from "@/app/components/balance-sheet/BalanceSheetReport";
 import OpeningBalanceDrawer from "@/app/components/balance-sheet/OpeningBalanceDrawer";
-import UnpostedNotice from "@/app/components/balance-sheet/UnpostedNotice";
 import {
   downloadBlob,
   exportBalanceSheet,
@@ -216,16 +215,7 @@ export default function EntityBalanceSheetPage() {
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {!opening ? (
-          <div className="bs-notice">
-            <span>
-              <b>No opening balance yet.</b> Add the Current Assets opening balance so the balance sheet starts from
-              the right figures.
-            </span>
-          </div>
-        ) : null}
         {openingNotice ? <div className="bs-notice">{openingNotice}</div> : null}
-        {sheet ? <UnpostedNotice unposted={sheet.unposted} audience="accountant" /> : null}
         {error ? <div className="bs-notice is-sample">{error}</div> : null}
 
         {isLoading && !sheet ? (
