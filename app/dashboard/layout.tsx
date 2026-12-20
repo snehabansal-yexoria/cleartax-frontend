@@ -407,6 +407,17 @@ const adminMenuItems: PortalMenuItem[] = [
         <path d="M7 11V7a5 5 0 0 1 10 0v4" />
       </svg>
     ),
+  },  {
+    id: "security-logs",
+    href: "/dashboard/admin/security-logs",
+    label: "Security logs",
+    section: "CONFIGURATION",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+    ),
   },
 ];
 
@@ -477,6 +488,31 @@ const superAdminMenuItems: PortalMenuItem[] = [
         <path d="M14 3v5h5" />
         <path d="M9 13h6" />
         <path d="M9 17h6" />
+      </svg>
+    ),
+  },
+  {
+    id: "security-logs",
+    href: "/dashboard/super-admin/security-logs",
+    label: "Security logs",
+    section: "Platform",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+    ),
+  },
+  {
+    id: "action-timing",
+    href: "/dashboard/super-admin/action-timing",
+    label: "Action timing",
+    section: "Platform",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="13" r="8" />
+        <path d="M12 9v4l3 2" />
+        <path d="M9 2h6" />
       </svg>
     ),
   },

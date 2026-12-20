@@ -58,3 +58,23 @@ Permissions and Data settings & rules. The platform Audit log is at
 
 Real today: the organisation and its admins, "Create user" with the Admin role
 (invite), and "Reset password" for real users (Cognito reset email).
+
+## Security logs and action timing
+
+The admin and super admin **Security logs** pages and the super admin **Action timing** page
+(and the dashboard card) use sample rows from `app/dashboard/_console/lib/securityLogs.ts`
+until these endpoints exist. Admin sees their own organisation; super admin sees admins only
+on Security logs, and every organisation on Action timing.
+
+**Sign-in log** — one row per attempt: time, user, role, organisation, result (success/failed),
+failure reason (wrong password, wrong MFA code, invite link expired, email not registered),
+device (from the user agent), IP address.
+
+**Action log** — one row per request:
+- `clicked_at`: the frontend sends it in an `X-Client-Time` header
+- `received_at`: the backend notes when the request arrives
+- `replied_at`: the backend notes when it sends the reply (empty if it never replies)
+- user, role, organisation, action name, page, API path, status code
+
+Delay = `received_at − clicked_at`; processing = `replied_at − received_at`.
+No reply within 30 s shows as "No response"; over 3 s counts as slow.

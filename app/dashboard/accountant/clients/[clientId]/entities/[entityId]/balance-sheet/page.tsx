@@ -215,27 +215,7 @@ export default function EntityBalanceSheetPage() {
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {!opening ? (
-          <div className="bs-notice">
-            <span>
-              <b>No opening balance yet.</b> Add the Current Assets opening balance so the balance sheet starts from
-              the right figures.
-            </span>
-          </div>
-        ) : null}
         {openingNotice ? <div className="bs-notice">{openingNotice}</div> : null}
-        {sheet && sheet.unmappedCount > 0 ? (
-          <div className="bs-notice is-sample">
-            <span>
-              <b>
-                {sheet.unmappedCount} Balance Sheet {sheet.unmappedCount === 1 ? "transaction is" : "transactions are"} not
-                included.
-              </b>{" "}
-              Their category was typed by hand and names no account. Edit them in All Transactions and choose a category
-              and account.
-            </span>
-          </div>
-        ) : null}
         {error ? <div className="bs-notice is-sample">{error}</div> : null}
 
         {isLoading && !sheet ? (

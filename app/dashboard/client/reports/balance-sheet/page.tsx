@@ -8,7 +8,7 @@ import { reportYearOptions } from "@/app/components/reports/client/reportScope";
 import { fyOption } from "@/app/components/reports/client/reportFormat";
 import { DownloadIcon } from "@/app/components/reports/client/reportRegistry";
 import { CLIENT_REPORTS_PATH } from "@/app/components/reports/client/reportLinks";
-import { downloadReportPdf, reportFileName } from "@/app/components/reports/client/downloadReportPdf";
+import { reportFileName } from "@/app/components/reports/client/downloadReportPdf";
 import BalanceSheetReport from "@/app/components/balance-sheet/BalanceSheetReport";
 import {
   downloadBlob,
@@ -76,12 +76,18 @@ export default function ClientBalanceSheetReportPage() {
     }
   };
 
+  // The server renders the accountant's template, so the client and the
+  // accountant download the same statement.
   const downloadPdf = async () => {
-    const doc = outRef.current?.querySelector<HTMLElement>(".bs-report");
-    if (!doc || !built) return;
+    if (!built || !sheet) return;
     setBusy("pdf");
     try {
-      await downloadReportPdf(doc, reportFileName("Balance-Sheet", entityName, fyOption(built.fy)));
+      downloadBlob(
+        await exportBalanceSheet(token, built.entityId, queryFor(built), "pdf"),
+        reportFileName("Balance-Sheet", entityName, fyOption(built.fy)),
+      );
+    } catch (err) {
+      setError((err as Error)?.message ?? "The download failed.");
     } finally {
       setBusy("");
     }
@@ -189,14 +195,6 @@ export default function ClientBalanceSheetReportPage() {
             <div className="cp-empty">{error}</div>
           ) : sheet ? (
             <>
-              {sheet.unmappedCount > 0 ? (
-                <div className="bs-notice is-sample cp-noprint">
-                  <span>
-                    {sheet.unmappedCount} {sheet.unmappedCount === 1 ? "item is" : "items are"} not included yet. Your
-                    accountant needs to file {sheet.unmappedCount === 1 ? "it" : "them"} under an account.
-                  </span>
-                </div>
-              ) : null}
               <BalanceSheetReport sheet={sheet} showCompare={built.compare !== "none"} />
             </>
           ) : null}

@@ -1782,6 +1782,11 @@ export default function AccountantReconciliationSessionPage() {
       // cannot emit a partial draft, so there is nothing to validate here.
       Object.assign(postBody, assetRequestFields(categorizeAssetDraft));
 
+      // The backend creates the transaction and confirms it against this bank
+      // line in one database transaction. Two separate calls left an unlinked
+      // transaction behind whenever the second failed, and the next Save then
+      // created a duplicate.
+      postBody.reconciliation_match = { reconciliation_id: reconId, bank_tx_index: bankTxIndex };
       const txRes = await fetch(`/api/entities/${entityId}/transactions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -1789,23 +1794,13 @@ export default function AccountantReconciliationSessionPage() {
       });
 
       if (!txRes.ok) {
+        if (txRes.status === 409) {
+          await reloadMatches();
+          setCategorizeError("This bank line was already reconciled.");
+          return;
+        }
         const body = await txRes.json().catch(() => ({})) as { message?: string };
         setCategorizeError(body.message ?? "Failed to create transaction.");
-        return;
-      }
-      const newTx = await txRes.json() as { id: string };
-
-      const matchRes = await fetch(
-        `/api/entities/${entityId}/reconciliations/${reconId}/matches`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ bankTxIndex, transactionId: newTx.id, status: "confirmed" }),
-        },
-      );
-      if (!matchRes.ok) {
-        const body = await matchRes.json().catch(() => ({})) as { message?: string };
-        setCategorizeError(body.message ?? "Failed to link match.");
         return;
       }
 
@@ -1965,6 +1960,8 @@ export default function AccountantReconciliationSessionPage() {
                   : {}),
               },
               splits: [{ property_id: bulkPropertyId, split_percentage: 100, split_gross_amount: gross }],
+              // Created and matched atomically; see doSaveCategorize.
+              reconciliation_match: { reconciliation_id: reconId, bank_tx_index: bankTxIndex },
               // One percentage across every selected line. Each line's own
               // business and personal amounts are derived by the backend from
               // its own total, so lines of different sizes each split correctly.
@@ -1974,16 +1971,6 @@ export default function AccountantReconciliationSessionPage() {
             }),
           });
           if (!txRes.ok) throw new Error("create failed");
-          const newTx = await txRes.json() as { id: string };
-          const matchRes = await fetch(
-            `/api/entities/${entityId}/reconciliations/${reconId}/matches`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-              body: JSON.stringify({ bankTxIndex, transactionId: newTx.id, status: "confirmed" }),
-            },
-          );
-          if (!matchRes.ok) throw new Error("match failed");
           succeededKeys.push(mkey(reconId, bankTxIndex));
         } catch {
           failedCount += 1;
@@ -2066,15 +2053,34 @@ export default function AccountantReconciliationSessionPage() {
     }
   }
 
+  /** The transaction the backend deleted on undo (created from that bank line), if any. */
+  async function deletedTxIdFrom(res: Response): Promise<string | null> {
+    if (!res.ok) return null;
+    try {
+      const body = (await res.json()) as { deleted_transaction_id?: string | null };
+      return body.deleted_transaction_id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Remove deleted transactions locally so they stop showing as match candidates. */
+  function dropDeletedTxs(ids: (string | null)[]) {
+    const gone = new Set(ids.filter((id): id is string => !!id));
+    if (gone.size === 0) return;
+    setEntityTxs((prev) => prev.filter((t) => !gone.has(t.id)));
+  }
+
   function doUndoMatch(reconId: string, bankTxIndex: number) {
     const key = mkey(reconId, bankTxIndex);
     startTransition(async () => {
       addOptimisticMatch({ remove: key });
       try {
-        await fetch(
+        const res = await fetch(
           `/api/entities/${entityId}/reconciliations/${reconId}/matches?bankTxIndex=${bankTxIndex}`,
           { method: "DELETE", headers: { Authorization: `Bearer ${getToken()}` } },
         );
+        dropDeletedTxs([await deletedTxIdFrom(res)]);
         await reloadMatches();
       } catch { /* optimistic rolls back */ }
     });
@@ -2091,10 +2097,9 @@ export default function AccountantReconciliationSessionPage() {
    * existence check and return 200 {"ok":true} — so a partially failed run is
    * safe to re-run.
    *
-   * Note it UNLINKS: the transaction that Categorize created stays in the
-   * entity ledger and P&L. That is how the per-row Undo has always behaved;
-   * bulk inherits it rather than introducing it, but at 50 rows it is visible,
-   * hence the warning in the toolbar.
+   * Undo also deletes the transaction that Categorize created from the line
+   * (the backend decides; a transaction linked by Match is only unlinked), so
+   * re-categorising the line does not duplicate it.
    */
   function doBulkUndoReviewed() {
     const rows = selectedReviewedRows;
@@ -2105,14 +2110,15 @@ export default function AccountantReconciliationSessionPage() {
       });
       try {
         const token = getToken();
-        await Promise.all(
+        const deleted = await Promise.all(
           rows.map(({ reconId, bankTxIndex }) =>
             fetch(
               `/api/entities/${entityId}/reconciliations/${reconId}/matches?bankTxIndex=${bankTxIndex}`,
               { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
-            ).catch(() => { })
+            ).then(deletedTxIdFrom).catch(() => null)
           )
         );
+        dropDeletedTxs(deleted);
         await reloadMatches();
         setSelectedRowKeys((prev) => {
           const next = new Set(prev);
@@ -2134,14 +2140,15 @@ export default function AccountantReconciliationSessionPage() {
       });
       try {
         const token = getToken();
-        await Promise.all(
+        const deleted = await Promise.all(
           rows.map(({ reconId, bankTxIndex }) =>
             fetch(
               `/api/entities/${entityId}/reconciliations/${reconId}/matches?bankTxIndex=${bankTxIndex}`,
               { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
-            ).catch(() => { })
+            ).then(deletedTxIdFrom).catch(() => null)
           )
         );
+        dropDeletedTxs(deleted);
         await reloadMatches();
         setSelectedRowKeys((prev) => {
           const next = new Set(prev);
@@ -3018,7 +3025,7 @@ export default function AccountantReconciliationSessionPage() {
             </span>
             <div className="recon-bulk-bar-actions">
               <span className="recon-bulk-bar-note">
-                Undo unlinks the bank line. The transaction it created stays in the ledger.
+                Undo unlinks the bank line and deletes the transaction it created. Transactions linked with Match are only unlinked.
               </span>
               <button
                 type="button"
