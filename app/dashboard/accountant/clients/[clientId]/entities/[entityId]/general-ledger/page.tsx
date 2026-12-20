@@ -489,7 +489,7 @@ export default function GeneralLedgerPage() {
                             <td>{displayDateAU(row.date)}</td>
                             <td>
                               <span className="journal-status-chip">
-                                {row.sourceKind === "journal" ? "Journal" : row.sourceKind === "opening" ? "Opening" : "Transaction"}
+                                {row.sourceKind === "journal" ? "Journal" : row.sourceKind === "opening" ? "Opening" : row.sourceKind === "depreciation" ? "Depreciation" : "Transaction"}
                               </span>
                               {row.isAssetPurchase && (
                                 <span
