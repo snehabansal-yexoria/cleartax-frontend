@@ -7,6 +7,7 @@ import { getSession } from "@/src/lib/session";
 import { StaticSelect } from "@/app/components/TransactionsFeature";
 import BalanceSheetReport from "@/app/components/balance-sheet/BalanceSheetReport";
 import OpeningBalanceDrawer from "@/app/components/balance-sheet/OpeningBalanceDrawer";
+import UnpostedNotice from "@/app/components/balance-sheet/UnpostedNotice";
 import {
   downloadBlob,
   exportBalanceSheet,
@@ -224,18 +225,7 @@ export default function EntityBalanceSheetPage() {
           </div>
         ) : null}
         {openingNotice ? <div className="bs-notice">{openingNotice}</div> : null}
-        {sheet && sheet.unmappedCount > 0 ? (
-          <div className="bs-notice is-sample">
-            <span>
-              <b>
-                {sheet.unmappedCount} Balance Sheet {sheet.unmappedCount === 1 ? "transaction is" : "transactions are"} not
-                included.
-              </b>{" "}
-              Their category was typed by hand and names no account. Edit them in All Transactions and choose a category
-              and account.
-            </span>
-          </div>
-        ) : null}
+        {sheet ? <UnpostedNotice unposted={sheet.unposted} audience="accountant" /> : null}
         {error ? <div className="bs-notice is-sample">{error}</div> : null}
 
         {isLoading && !sheet ? (

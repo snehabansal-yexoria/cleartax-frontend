@@ -746,13 +746,15 @@ export default function PropertyDetailView({
     const t = pnl.summary?.totals;
     const sum = (a: number | undefined, b: number | undefined) => (a ?? 0) + (b ?? 0);
     return {
-      incomeCurrent: t?.income.current.gross ?? 0,
-      incomePrevious: t?.income.previous.gross ?? 0,
-      expenseCurrent: sum(t?.expenses.current.gross, t?.deductions.current.gross),
-      expensePrevious: sum(t?.expenses.previous.gross, t?.deductions.previous.gross),
+      // Ex-GST (net), the same figure as the statement's Net Profit / (Loss)
+      // and the balance sheet's Current Year Profit.
+      incomeCurrent: t?.income.current.net ?? 0,
+      incomePrevious: t?.income.previous.net ?? 0,
+      expenseCurrent: sum(t?.expenses.current.net, t?.deductions.current.net),
+      expensePrevious: sum(t?.expenses.previous.net, t?.deductions.previous.net),
       // Signed: negative is a loss. The server subtracts; nothing here re-derives it.
-      netCurrent: t?.netProfit.current.gross ?? 0,
-      netPrevious: t?.netProfit.previous.gross ?? 0,
+      netCurrent: t?.netProfit.current.net ?? 0,
+      netPrevious: t?.netProfit.previous.net ?? 0,
     };
   }, [pnl.summary]);
 

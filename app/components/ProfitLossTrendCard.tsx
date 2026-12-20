@@ -471,11 +471,12 @@ export default function ProfitLossTrendCard({
       if (selectedYear && getFinancialYear(dateVal) !== selectedYear) continue;
 
       const current = byMonth.get(key) || { month: key, expenses: 0, income: 0 };
+      // Ex-GST, matching the P&L statement's net result.
       const amount = Math.abs(
-        "splitGrossAmount" in row
-          ? row.splitGrossAmount || row.transactionGrossAmount || 0
-          : "grossAmount" in row
-            ? row.grossAmount || 0
+        "splitNetAmount" in row
+          ? row.splitNetAmount || 0
+          : "netAmount" in row
+            ? row.netAmount || 0
             : 0,
       );
       const type = "transactionType" in row ? row.transactionType : "type" in row ? row.type : "";

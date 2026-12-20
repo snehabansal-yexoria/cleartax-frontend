@@ -1,3 +1,5 @@
+import type { CoreBalanceSheetUnposted } from "@/src/lib/coreApi";
+
 /**
  * Balance Sheet — the browser's calls to the BFF.
  *
@@ -42,6 +44,8 @@ export type BalanceSheet = {
   sections: BalanceSheetSection[];
   /** Balance sheet transactions left out: their typed category names no account. */
   unmappedCount: number;
+  /** Transactions that reach neither the P&L nor the balance sheet (includes the unmapped ones). */
+  unposted?: CoreBalanceSheetUnposted;
 };
 
 export type OpeningBalance = {

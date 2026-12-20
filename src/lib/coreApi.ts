@@ -2837,8 +2837,11 @@ export async function getCorePnlSummaryByProperty(
 export type CorePnlTrendMonth = {
   month: string;
   income: number;
+  /** Ex-GST, and includes depreciation (see `depreciation`). */
   expenses: number;
-  /** income - expenses; signed, negative is a loss. */
+  /** The depreciation part of `expenses` (entity trend only). */
+  depreciation?: number;
+  /** income - expenses; signed, negative is a loss. Equals the P&L statement's net result. */
   netResult: number;
 };
 
@@ -2868,6 +2871,7 @@ function toPnlTrendMonths(value: unknown): CorePnlTrendMonth[] {
       month: toStringValue(raw.month),
       income: toFloatValue(raw.income),
       expenses: toFloatValue(raw.expenses),
+      depreciation: toFloatValue(raw.depreciation),
       netResult: toFloatValue(raw.net_result ?? raw.netResult),
     }));
 }
@@ -5609,6 +5613,23 @@ export type CoreBalanceSheet = {
   sections: CoreBalanceSheetSection[];
   /** Balance sheet transactions left out: their typed category names no account. */
   unmappedCount: number;
+  /** Transactions that reach neither the P&L nor the balance sheet. */
+  unposted: CoreBalanceSheetUnposted;
+};
+
+export type CoreBalanceSheetUnposted = {
+  count: number;
+  total: number;
+  /** At most 50, newest first; count and total cover them all. */
+  items: {
+    id: string;
+    date: string;
+    type: string;
+    category: string;
+    description: string;
+    amount: number;
+    reason: string;
+  }[];
 };
 
 export type CoreOpeningBalance = {
@@ -5646,6 +5667,22 @@ function normalizeCoreBalanceSheet(raw: RawRecord): CoreBalanceSheet {
       })),
     })),
     unmappedCount: toNumberValue(raw.unmapped_count) ?? 0,
+    unposted: (() => {
+      const u = (raw.unposted ?? {}) as RawRecord;
+      return {
+        count: toNumberValue(u.count) ?? 0,
+        total: toFloatValue(u.total),
+        items: rawRecords(u.items).map((item) => ({
+          id: toStringValue(item.id),
+          date: toStringValue(item.date),
+          type: toStringValue(item.type),
+          category: toStringValue(item.category),
+          description: toStringValue(item.description),
+          amount: toFloatValue(item.amount),
+          reason: toStringValue(item.reason),
+        })),
+      };
+    })(),
   };
 }
 

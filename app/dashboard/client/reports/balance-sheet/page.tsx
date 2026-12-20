@@ -10,6 +10,7 @@ import { DownloadIcon } from "@/app/components/reports/client/reportRegistry";
 import { CLIENT_REPORTS_PATH } from "@/app/components/reports/client/reportLinks";
 import { downloadReportPdf, reportFileName } from "@/app/components/reports/client/downloadReportPdf";
 import BalanceSheetReport from "@/app/components/balance-sheet/BalanceSheetReport";
+import UnpostedNotice from "@/app/components/balance-sheet/UnpostedNotice";
 import {
   downloadBlob,
   exportBalanceSheet,
@@ -189,14 +190,7 @@ export default function ClientBalanceSheetReportPage() {
             <div className="cp-empty">{error}</div>
           ) : sheet ? (
             <>
-              {sheet.unmappedCount > 0 ? (
-                <div className="bs-notice is-sample cp-noprint">
-                  <span>
-                    {sheet.unmappedCount} {sheet.unmappedCount === 1 ? "item is" : "items are"} not included yet. Your
-                    accountant needs to file {sheet.unmappedCount === 1 ? "it" : "them"} under an account.
-                  </span>
-                </div>
-              ) : null}
+              <UnpostedNotice unposted={sheet.unposted} audience="client" />
               <BalanceSheetReport sheet={sheet} showCompare={built.compare !== "none"} />
             </>
           ) : null}
