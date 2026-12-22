@@ -25,11 +25,11 @@ export async function POST(req: Request, context: RouteContext) {
   }
 
   try {
-    await markCorePropertySold(token, id, {
+    const sale = await markCorePropertySold(token, id, {
       selling_amount: sellingAmount,
       sold_date: raw.soldDate,
     });
-    return NextResponse.json({ sellingAmount, soldDate: raw.soldDate });
+    return NextResponse.json({ sellingAmount, soldDate: raw.soldDate, sale });
   } catch (error) {
     return renderUpstreamError(`POST /api/properties/${id}/mark-sold`, error);
   }

@@ -1,3 +1,4 @@
+import type { CorePropertySale } from "@/src/lib/coreApi";
 import { formatDateAU } from "@/src/lib/dates";
 /**
  * Capital Gain — the browser's calls to the BFF.
@@ -62,13 +63,21 @@ export function saveSellingCosts(token: string, propertyId: string, rows: Sellin
   );
 }
 
-export function markPropertySold(token: string, propertyId: string, sellingAmount: number, soldDate: string) {
-  return post(
-    `/api/properties/${encodeURIComponent(propertyId)}/mark-sold`,
-    token,
-    { sellingAmount, soldDate },
-    "Could not mark the property as sold.",
-  );
+/** Records the sale and posts it (bank, investment property, gain/loss). */
+export async function markPropertySold(
+  token: string,
+  propertyId: string,
+  sellingAmount: number,
+  soldDate: string,
+): Promise<CorePropertySale | null> {
+  const res = await fetch(`/api/properties/${encodeURIComponent(propertyId)}/mark-sold`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ sellingAmount, soldDate }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.message || data?.error || "Could not mark the property as sold.");
+  return (data?.sale as CorePropertySale | null) ?? null;
 }
 
 export function parseMoney(v: string): number {
