@@ -33,6 +33,32 @@ type CostBaseLine = {
   gross: number;
   net: number;
   date: string | null;
+  // "manual" = Property Cost Base panel, "transaction" = a cost_base transaction.
+  source: "manual" | "transaction";
+};
+
+// Settlement-funding cost_base categories (migration 0050): how the purchase was
+// paid, not what it cost, so never part of the cost base.
+const FUNDING_CATEGORY_NAMES = [
+  "deposit",
+  "loan",
+  "bank / trust account",
+  "surplus fund refund",
+  "personal fund for capital expense",
+  "personal fund for revenue expense",
+];
+
+type CostBaseTxnRow = {
+  transactionId: string;
+  categoryName: string;
+  subcategoryName?: string | null;
+  description?: string | null;
+  invoiceDate?: string | null;
+  reviewStatus?: string | null;
+  splitGrossAmount?: number | null;
+  splitNetAmount?: number | null;
+  transactionGrossAmount: number;
+  transactionNetAmount: number;
 };
 
 let rowSeq = 0;
@@ -53,6 +79,8 @@ export default function CapitalGainPage() {
   const [entityName, setEntityName] = useState("");
   const [gstStatus, setGstStatus] = useState<CoreGstRegistrationStatus>("unknown");
   const [costBase, setCostBase] = useState<CostBaseLine[]>([]);
+  // Selling Cost transactions: part of the sale, read only here.
+  const [sellingTxns, setSellingTxns] = useState<CostBaseLine[]>([]);
   // Selling costs already on the property, so answering "No" can clear them.
   const [savedSellingCostCount, setSavedSellingCostCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -91,9 +119,13 @@ export default function CapitalGainPage() {
       setLoadError("");
       try {
         const headers = { Authorization: `Bearer ${token}` };
-        const [propRes, cbRes] = await Promise.all([
+        const [propRes, cbRes, txRes] = await Promise.all([
           fetch(`/api/properties/${encodeURIComponent(propertyId)}`, { headers }),
           fetch(`/api/properties/${encodeURIComponent(propertyId)}/cost-base`, { headers }),
+          fetch(
+            `/api/properties/${encodeURIComponent(propertyId)}/transactions?type=cost_base&grain=top&limit=200`,
+            { headers },
+          ),
         ]);
         if (cancelled) return;
         if (!propRes.ok) throw new Error("Could not load the property.");
@@ -101,6 +133,29 @@ export default function CapitalGainPage() {
         setProperty(prop);
         if (prop.sellingAmount != null) setSellingAmount(String(prop.sellingAmount));
         if (prop.soldDate) setSoldDate(prop.soldDate);
+        // Total Property Cost Base = manual entries + cost base transactions.
+        // Mark as Sold posts from the same total on the server.
+        let txnLines: CostBaseLine[] = [];
+        if (txRes.ok) {
+          const txData = (await txRes.json()) as { items?: CostBaseTxnRow[] };
+          const live = (txData.items ?? []).filter(
+            (t) => t.reviewStatus !== "rejected" && !FUNDING_CATEGORY_NAMES.includes((t.categoryName || "").trim().toLowerCase()),
+          );
+          const toLine = (t: CostBaseTxnRow): CostBaseLine => ({
+            id: t.transactionId,
+            category:
+              t.subcategoryName && t.subcategoryName !== "General" ? `${t.categoryName} — ${t.subcategoryName}` : t.categoryName,
+            description: t.description ?? "",
+            gross: Math.abs(t.splitGrossAmount ?? t.transactionGrossAmount),
+            net: Math.abs(t.splitNetAmount ?? t.transactionNetAmount),
+            date: t.invoiceDate ? t.invoiceDate.slice(0, 10) : null,
+            source: "transaction",
+          });
+          txnLines = live.filter((t) => !isSellingCostCategory(t.categoryName || "")).map(toLine);
+          if (!cancelled) setSellingTxns(live.filter((t) => isSellingCostCategory(t.categoryName || "")).map(toLine));
+        } else if (!cancelled) {
+          setLoadError("Could not load the property's cost base transactions.");
+        }
         if (cbRes.ok) {
           const data = (await cbRes.json()) as { items?: CoreCostBaseEntry[] };
           const items = data.items ?? [];
@@ -110,14 +165,16 @@ export default function CapitalGainPage() {
           setCostBase(
             items
               .filter((e) => !isSellingCostCategory(e.category))
-              .map((e) => ({
+              .map((e): CostBaseLine => ({
                 id: e.id,
                 category: e.category,
                 description: e.description ?? "",
                 gross: e.grossAmount,
                 net: e.netAmount,
                 date: e.date,
-              })),
+                source: "manual",
+              }))
+              .concat(txnLines),
           );
           const selling = items.filter((e) => isSellingCostCategory(e.category));
           setSavedSellingCostCount(selling.length);
@@ -157,18 +214,22 @@ export default function CapitalGainPage() {
   const usesNet = gstStatus === "registered";
   const amountOf = (l: CostBaseLine) => (usesNet ? l.net : l.gross);
   const gstBasisNote = usesNet
-    ? "Property cost base amounts exclude GST because this entity is registered for GST. The purchase amount, selling amount and selling costs are shown as entered."
+    ? "Property cost base amounts exclude GST because this entity is registered for GST. The selling amount and manually entered selling costs are shown as entered."
     : gstStatus === "not_registered"
       ? "Amounts include GST because this entity is not registered for GST."
       : "Amounts include GST because this entity's GST registration is not recorded. Set it on the entity if it is registered.";
   const costBaseTotal = costBase.reduce((a, l) => a + amountOf(l), 0);
   const validRows = rows.filter((r) => r.subcategory || r.description || parseMoney(r.amount) !== 0);
-  const sellingCostTotal = hasSellingCost ? validRows.reduce((a, r) => a + parseMoney(r.amount), 0) : 0;
+  const sellingTxnTotal = sellingTxns.reduce((a, l) => a + amountOf(l), 0);
+  const sellingCostTotal =
+    (hasSellingCost ? validRows.reduce((a, r) => a + parseMoney(r.amount), 0) : 0) + sellingTxnTotal;
   const futureRow = rows.some((r) => r.date > today);
   const sell = parseMoney(sellingAmount);
-  const purchase = property?.purchaseAmount ?? 0;
   const net = sell - sellingCostTotal;
-  const result = net - purchase - costBaseTotal;
+  // Gain/Loss = Selling amount − Selling costs − Total property cost base.
+  // The purchase price is a cost base item (manual or transaction), so it is
+  // not deducted a second time.
+  const result = net - costBaseTotal;
   const isGain = result >= 0;
   // With no selling amount there is no result yet, only the costs.
   const hasSellingAmount = sell > 0;
@@ -246,9 +307,14 @@ export default function CapitalGainPage() {
     setBusy("sold");
     setSaleStatus(null);
     try {
-      await markPropertySold(token, propertyId, sell, soldDate);
+      const sale = await markPropertySold(token, propertyId, sell, soldDate);
       setProperty((prev) => (prev ? { ...prev, soldDate, sellingAmount: sell } : prev));
-      setSaleStatus({ ok: true, text: `Saved: sold on ${displayDate(soldDate)} for ${aud(sell)}.` });
+      const posted = sale
+        ? ` Posted: Operating Bank Account +${aud(sell)}, Investment Property cleared to 0, ${
+            sale.gainLoss >= 0 ? `Gain on sale ${aud(sale.gainLoss)}` : `Loss on sale ${aud(-sale.gainLoss)}`
+          } in the P&L.`
+        : "";
+      setSaleStatus({ ok: true, text: `Saved: sold on ${displayDate(soldDate)} for ${aud(sell)}.${posted}` });
     } catch (err) {
       setSaleStatus({ ok: false, text: (err as Error)?.message ?? "Could not mark the property as sold." });
     } finally {
@@ -283,7 +349,10 @@ export default function CapitalGainPage() {
       <tbody>
         {costBase.map((l) => (
           <tr key={l.id}>
-            <td style={{ fontWeight: 600 }}>{l.category || "—"}</td>
+            <td style={{ fontWeight: 600 }}>
+              {l.category || "—"}
+              {l.source === "transaction" ? <small style={{ fontWeight: 400, color: "#64748b" }}> · Transaction</small> : null}
+            </td>
             <td>{l.description || "—"}</td>
             {compact ? <td>{displayDate(l.date)}</td> : null}
             <td className="cg-num">{aud(amountOf(l))}</td>
@@ -350,7 +419,7 @@ export default function CapitalGainPage() {
           <div className="cg-card-head">
             <div style={{ flex: 1 }}>
               <h2>Property Cost Base</h2>
-              <p>All Property Cost Base entries recorded for this property. Settlement entries are not included.</p>
+              <p>Manual Property Cost Base entries plus cost base transactions. Settlement funding and selling costs are not included.</p>
             </div>
             <span style={{ fontSize: 13, color: "#64748b" }}>
               {costBase.length} {costBase.length === 1 ? "entry" : "entries"}
@@ -597,7 +666,13 @@ export default function CapitalGainPage() {
               <span className="cg-op">−</span>
               <span className="cg-label">
                 Total selling cost{" "}
-                <small>({hasSellingCost ? `${validRows.length} ${validRows.length === 1 ? "entry" : "entries"}` : "you chose No"})</small>
+                <small>
+                  ({hasSellingCost ? `${validRows.length} ${validRows.length === 1 ? "entry" : "entries"}` : "you chose No"}
+                  {sellingTxns.length > 0
+                    ? `, plus ${aud(sellingTxnTotal)} from ${sellingTxns.length} Selling Cost ${sellingTxns.length === 1 ? "transaction" : "transactions"}`
+                    : ""}
+                  )
+                </small>
               </span>
               <span className="cg-val">{aud(sellingCostTotal)}</span>
             </div>
@@ -609,17 +684,10 @@ export default function CapitalGainPage() {
               <span className="cg-val">{aud(net)}</span>
             </div>
             <div className="cg-sh">Step 3 · Total property cost</div>
-            <div className="cg-row">
-              <span className="cg-op">−</span>
-              <span className="cg-label">
-                Purchase amount <small>(entered when the property was created)</small>
-              </span>
-              <span className="cg-val">{aud(purchase)}</span>
-            </div>
             <div className="cg-row" style={{ borderBottom: 0 }}>
               <span className="cg-op">−</span>
               <span className="cg-label">
-                Property cost base <small>(settlement entries not included)</small>
+                Total property cost base <small>(manual entries + cost base transactions)</small>
               </span>
               <button type="button" className="bs-btn" style={{ height: 32, fontSize: 12 }} onClick={() => setShowBreakdown((v) => !v)}>
                 {showBreakdown ? "Hide breakdown ▴" : "Show breakdown ▾"}
@@ -628,7 +696,7 @@ export default function CapitalGainPage() {
             </div>
             {showBreakdown ? <div className="cg-breakdown">{costBaseTable(true)}</div> : null}
             <div style={{ borderTop: "1px solid #eef1f6", padding: "14px 24px", fontSize: 13, color: "#64748b" }}>
-              Net selling amount − Purchase amount − Property cost base = Capital gain / loss
+              Selling amount − Selling costs − Total property cost base = Capital gain / loss
               <div style={{ marginTop: 6 }}>{gstBasisNote}</div>
             </div>
           </section>
@@ -654,10 +722,6 @@ export default function CapitalGainPage() {
               <div>
                 <span>Net selling amount</span>
                 <b>{aud(net)}</b>
-              </div>
-              <div>
-                <span>Purchase amount</span>
-                <b>{aud(purchase)}</b>
               </div>
               <div>
                 <span>Property cost base</span>
@@ -756,8 +820,7 @@ export default function CapitalGainPage() {
                 <tr><td>Selling amount</td><td>{aud(sell)}</td></tr>
                 <tr><td>Less: total selling cost</td><td>{aud(-sellingCostTotal)}</td></tr>
                 <tr><td style={{ fontWeight: 700 }}>Net selling amount</td><td style={{ fontWeight: 800 }}>{aud(net)}</td></tr>
-                <tr><td>Less: purchase amount</td><td>{aud(-purchase)}</td></tr>
-                <tr><td>Less: property cost base (settlement entries excluded)</td><td>{aud(-costBaseTotal)}</td></tr>
+                <tr><td>Less: total property cost base</td><td>{aud(-costBaseTotal)}</td></tr>
               </tbody>
             </table>
           </div>
@@ -766,7 +829,7 @@ export default function CapitalGainPage() {
               <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".07em", textTransform: "uppercase" }}>
                 {isGain ? "Capital gain" : "Capital loss"}
               </div>
-              <div style={{ fontSize: 12, opacity: 0.85 }}>Net selling amount − purchase amount − property cost base</div>
+              <div style={{ fontSize: 12, opacity: 0.85 }}>Selling amount − selling costs − total property cost base</div>
             </div>
             <div style={{ fontSize: 28, fontWeight: 800 }}>{aud(result)}</div>
           </div>

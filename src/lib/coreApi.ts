@@ -1534,12 +1534,30 @@ export async function markCorePropertySold(
   token: string,
   propertyId: string,
   body: { selling_amount: number; sold_date: string },
-): Promise<void> {
-  await coreApiRequest(
+): Promise<CorePropertySale | null> {
+  const raw = (await coreApiRequest(
     `/properties/${encodeURIComponent(propertyId)}/mark-sold`,
     { method: "POST", token, body },
-  );
+  )) as { sale?: Record<string, unknown> } | null;
+  const sale = raw?.sale;
+  if (!sale) return null;
+  return {
+    costBase: Number(sale.cost_base ?? 0),
+    sellingCosts: Number(sale.selling_costs ?? 0),
+    gainLoss: Number(sale.gain_loss ?? 0),
+    usesNet: Boolean(sale.uses_net),
+    transactionId: typeof sale.transaction_id === "string" ? sale.transaction_id : null,
+  };
 }
+
+/** What Mark as Sold posted: the gain/loss transaction and its figures. */
+export type CorePropertySale = {
+  costBase: number;
+  sellingCosts: number;
+  gainLoss: number;
+  usesNet: boolean;
+  transactionId: string | null;
+};
 
 export async function deleteCoreCostBaseEntry(
   token: string,

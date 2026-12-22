@@ -240,6 +240,12 @@ const DEFAULT_FUNDING_SOURCE_NAMES = [
   "Personal Fund for Revenue Expense",
 ];
 
+/** The settlement-funding cost_base categories (migration 0050), by name. */
+function isFundingCategoryName(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  return DEFAULT_FUNDING_SOURCE_NAMES.some((f) => f.toLowerCase() === n);
+}
+
 let fundingDraftKeySeq = 0;
 function nextFundingDraftKey() {
   fundingDraftKeySeq += 1;
@@ -1031,8 +1037,12 @@ export default function PropertyDetailView({
    * match the invented figures rendered as if they were real, and a cost base
    * category outside those three words never got a row at all.
    */
-  const costBaseAutoRows = useMemo(() => {
-    return costBaseTransactions.map((t) => {
+  const costBaseAutoRowsAll = useMemo(() => {
+    return costBaseTransactions
+      // Selling Cost transactions belong to the sale (Capital Gain, step 2),
+      // never to the purchase settlement.
+      .filter((t) => !isSellingCostCategory(t.categoryName || ""))
+      .map((t) => {
       // Prefer the split figures: they are this property's slice of a bill that
       // may be shared with another property. transaction* is the whole bill.
       const grossVal = t.splitGrossAmount ?? t.transactionGrossAmount;
@@ -1054,9 +1064,16 @@ export default function PropertyDetailView({
         gross: Math.abs(grossVal),
         gst: Math.abs(gstVal),
         net: Math.abs(netVal),
+        isFunding: isFundingCategoryName(t.categoryName || ""),
       };
     });
   }, [costBaseTransactions]);
+
+  // What the property cost (Property Cost group) vs how it was paid: a cost
+  // base transaction under a settlement-funding category (Deposit, Loan, …)
+  // is funding, so it counts with Amount Settled By, not as a cost.
+  const costBaseAutoRows = useMemo(() => costBaseAutoRowsAll.filter((r) => !r.isFunding), [costBaseAutoRowsAll]);
+  const fundingTxnRows = useMemo(() => costBaseAutoRowsAll.filter((r) => r.isFunding), [costBaseAutoRowsAll]);
 
   /**
    * The one place these figures are totalled. Every table footer, summary card,
@@ -1071,36 +1088,28 @@ export default function PropertyDetailView({
   const costBaseTotals = useMemo(() => {
     const propertyCost = sumTriples(costBaseAutoRows);
     const manual = sumTriples(manualCostBaseRows.map(manualCostBaseRowTriple));
-    return { propertyCost, manual };
+    // Total Property Cost Base for CGT: manual items + transaction items,
+    // added. Mark as Sold uses the same total (server-side).
+    const total = addTriples(manual, propertyCost);
+    return { propertyCost, manual, total };
   }, [costBaseAutoRows, manualCostBaseRows]);
 
   const fundingTotals = useMemo(
-    () => sumTriples(fundingSources.map(fundingRowTriple)),
-    [fundingSources],
+    () => addTriples(sumTriples(fundingSources.map(fundingRowTriple)), sumTriples(fundingTxnRows)),
+    [fundingSources, fundingTxnRows],
   );
 
   /**
-   * Everything under Settlement Entries: the Property Cost transactions plus the
-   * Amount Settled By funding lines. Both groups are how the cost base was
-   * met, so both are deducted from it.
-   *
-   * Changed 2026-10-06 at the client's request. Property Cost transactions used
-   * to be ADDED to the manual cost base ("Total to Settle") with funding
-   * subtracted from that; the manual cost base is now the single top figure
-   * and every settlement entry reduces it.
+   * Settlement Difference = Property Cost (from transactions) − Amount Settled
+   * By. It is 0 when the purchase is fully funded (deposit + loan + bank …).
+   * The manual Property Cost Base is not part of it: that is the CGT cost
+   * base, a different question. (Changed 2026-12-22 at the client's request;
+   * it used to be manual − (Property Cost + funding), comparing two unrelated
+   * figures.)
    */
-  const settlementEntriesTotal = useMemo(
-    () => addTriples(costBaseTotals.propertyCost, fundingTotals),
-    [costBaseTotals, fundingTotals],
-  );
-
-  // Column by column: Property Cost Base − Settlement Entries. The gross
-  // difference is the money still unaccounted for, the net difference the
-  // ex-GST position, and the GST difference whether the GST in the entries
-  // matches the GST in the cost base.
   const settlementDifference = useMemo(
-    () => subtractTriples(costBaseTotals.manual, settlementEntriesTotal),
-    [costBaseTotals, settlementEntriesTotal],
+    () => subtractTriples(costBaseTotals.propertyCost, fundingTotals),
+    [costBaseTotals, fundingTotals],
   );
 
   const handleExportCostBaseCsv = () => {
@@ -1128,7 +1137,9 @@ export default function PropertyDetailView({
     for (const r of manualCostBaseRows) {
       lines.push([r.category, r.description || "", ...triple(manualCostBaseRowTriple(r))].map(esc).join(","));
     }
-    lines.push(["Total Property Cost Base", "", ...triple(costBaseTotals.manual)].map(esc).join(","));
+    lines.push(["Property Cost Base (manual)", "", ...triple(costBaseTotals.manual)].map(esc).join(","));
+    lines.push(["Property Cost (from transactions)", "", ...triple(costBaseTotals.propertyCost)].map(esc).join(","));
+    lines.push(["Total Property Cost Base (for CGT)", "", ...triple(costBaseTotals.total)].map(esc).join(","));
     lines.push("");
 
     // Settlement entries are exported here and nowhere else: neither group is a
@@ -1153,12 +1164,15 @@ export default function PropertyDetailView({
     for (const r of fundingSources) {
       lines.push([r.name, r.description || "", ...triple(fundingRowTriple(r))].map(esc).join(","));
     }
+    for (const r of fundingTxnRows) {
+      lines.push([r.category, `${r.description} (from transactions)`.trim(), ...triple(r)].map(esc).join(","));
+    }
     lines.push(["Total Amount Settled By", "", ...triple(fundingTotals)].map(esc).join(","));
     lines.push("");
 
     lines.push(["", "", "Gross", "GST", "Net"].map(esc).join(","));
-    lines.push(["Property Cost Base (manual)", "", ...triple(costBaseTotals.manual)].map(esc).join(","));
-    lines.push(["- Settlement Entries", "", ...triple(settlementEntriesTotal)].map(esc).join(","));
+    lines.push(["Property Cost (from transactions)", "", ...triple(costBaseTotals.propertyCost)].map(esc).join(","));
+    lines.push(["- Amount Settled By", "", ...triple(fundingTotals)].map(esc).join(","));
     lines.push(["Settlement Difference", "", ...triple(settlementDifference)].map(esc).join(","));
 
     const safeName = (property.name || propertyId).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_") || "Property";
@@ -2845,7 +2859,7 @@ export default function PropertyDetailView({
                           </tr>
                         )}
                         <tr style={{ borderTop: "1.5px solid #cbd5e1" }}>
-                          <td colSpan={3} style={{ padding: "14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>Total Property Cost Base</td>
+                          <td colSpan={3} style={{ padding: "14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>Property Cost Base (manual)</td>
                           <td style={{ textAlign: "right", padding: "14px 20px 14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>
                             {formatAud(costBaseTotals.manual.gross)}
                           </td>
@@ -2855,6 +2869,20 @@ export default function PropertyDetailView({
                           <td style={{ textAlign: "right", padding: "14px 20px 14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>
                             {formatAud(costBaseTotals.manual.net)}
                           </td>
+                          <td></td>
+                        </tr>
+                        <tr>
+                          <td colSpan={3} style={{ padding: "6px 8px", fontSize: "13px", color: "#475569" }}>+ Property Cost (from transactions, under Settlement Entries)</td>
+                          <td style={{ textAlign: "right", padding: "14px 20px 14px 8px", fontSize: "13px", color: "#475569", whiteSpace: "nowrap" }}>{formatAud(costBaseTotals.propertyCost.gross)}</td>
+                          <td style={{ textAlign: "right", padding: "14px 20px 14px 8px", fontSize: "13px", color: "#475569", whiteSpace: "nowrap" }}>{formatAud(costBaseTotals.propertyCost.gst)}</td>
+                          <td style={{ textAlign: "right", padding: "14px 20px 14px 8px", fontSize: "13px", color: "#475569", whiteSpace: "nowrap" }}>{formatAud(costBaseTotals.propertyCost.net)}</td>
+                          <td></td>
+                        </tr>
+                        <tr style={{ borderTop: "1.5px solid #cbd5e1", backgroundColor: "#f8fafc" }}>
+                          <td colSpan={3} style={{ padding: "14px 8px", fontSize: "13px", fontWeight: 800, color: "#1c244b" }}>Total Property Cost Base (for CGT)</td>
+                          <td style={{ textAlign: "right", padding: "14px 20px 14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>{formatAud(costBaseTotals.total.gross)}</td>
+                          <td style={{ textAlign: "right", padding: "14px 20px 14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>{formatAud(costBaseTotals.total.gst)}</td>
+                          <td style={{ textAlign: "right", padding: "14px 20px 14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>{formatAud(costBaseTotals.total.net)}</td>
                           <td></td>
                         </tr>
                         {sellingCostEntries.length > 0 && (
@@ -3110,7 +3138,7 @@ export default function PropertyDetailView({
                   </tr>
                 </thead>
                 <tbody>
-                  {fundingSources.length === 0 && (
+                  {fundingSources.length === 0 && fundingTxnRows.length === 0 && (
                     <tr>
                       <td colSpan={6} style={{ padding: "24px 8px", fontSize: "13px", color: "#94a3b8", textAlign: "center" }}>
                         {isSettlementLoading ? "Loading settlement entries…" : "No funding sources yet. Use “Add Category” to record how this settlement was funded."}
@@ -3245,7 +3273,19 @@ export default function PropertyDetailView({
                       </td>
                     </tr>
                   ))}
-                  {fundingSources.length > 0 && (
+                  {fundingTxnRows.map((row) => (
+                    <tr key={`funding-txn-${row.id}`} style={{ borderBottom: "1px solid #f8fafc" }}>
+                      <td style={{ padding: "12px 8px", fontSize: "13px", fontWeight: 600, color: "#334155" }}>{row.category}</td>
+                      <td style={{ padding: "12px 8px", fontSize: "12px", color: "#64748b" }}>
+                        {row.description ? `${row.description} · ` : ""}From transactions
+                      </td>
+                      <td style={{ textAlign: "right", padding: "12px 22px 12px 8px", fontSize: "13px", color: "#475569", whiteSpace: "nowrap" }}>{formatAud(row.gross)}</td>
+                      <td style={{ textAlign: "right", padding: "12px 22px 12px 8px", fontSize: "13px", color: "#64748b", whiteSpace: "nowrap" }}>{formatAud(row.gst)}</td>
+                      <td style={{ textAlign: "right", padding: "12px 22px 12px 8px", fontSize: "13px", color: "#1e293b", whiteSpace: "nowrap" }}>{formatAud(row.net)}</td>
+                      <td></td>
+                    </tr>
+                  ))}
+                  {(fundingSources.length > 0 || fundingTxnRows.length > 0) && (
                     <tr style={{ borderTop: "1.5px solid #cbd5e1" }}>
                       <td colSpan={2} style={{ padding: "14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>Total</td>
                       <td style={{ textAlign: "right", padding: "14px 22px 14px 8px", fontSize: "13px", fontWeight: 700, color: "#1e293b", whiteSpace: "nowrap" }}>
@@ -3310,8 +3350,8 @@ export default function PropertyDetailView({
                 <TripleSummary
                   tone="light"
                   rows={[
-                    { label: "Property Cost Base (manual)", value: costBaseTotals.manual },
-                    { label: "− Settlement Entries", value: settlementEntriesTotal },
+                    { label: "Property Cost (from transactions)", value: costBaseTotals.propertyCost },
+                    { label: "− Amount Settled By", value: fundingTotals },
                   ]}
                   result={{ label: "Settlement Difference", value: settlementDifference }}
                 />
