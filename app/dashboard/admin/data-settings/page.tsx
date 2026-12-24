@@ -1,58 +1,55 @@
 "use client";
 
-import { useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { exportCsv, exportXlsx, type ExportColumn } from "../_components/ExportMenu";
 import { LOCKED_MESSAGE, isLockedValue } from "../../_console/lib/lockedValues";
+import {
+  createListValue,
+  deleteListValue,
+  fetchMasterData,
+  myOrgId,
+  saveListOrder,
+  updateListValue,
+  type ApiOrgList,
+} from "../../_console/lib/masterDataApi";
 
 // ============================================================================
 // Types & sample data
 // ============================================================================
-// The lists below are sample values until the data-settings API exists.
+// Lists come from GET /api/orgs/{orgId}/master-data (core API masterdata package).
 
 type ListId = "categories" | "sub-categories" | "account-codes" | "property-types" | "property-statuses" | "entity-types" | "document-types" | "modes";
-type Item = { id: string; name: string; type?: string; used: number };
-type DataList = { id: ListId; label: string; noun: string; hasType?: boolean; items: Item[] };
+type Item = { id: string; name: string; type?: string; code?: string; used: number; locked?: boolean };
+type DataList = { id: ListId; label: string; noun: string; hasType?: boolean; canAdd?: boolean; canEdit?: boolean; canDelete?: boolean; items: Item[] };
+
+const EMPTY_LIST: DataList = { id: "categories", label: "Loading…", noun: "value", items: [] };
+
+/** Account codes display as "4000 · Gross rent", like the sample data did. */
+function toDataList(list: ApiOrgList): DataList {
+  return {
+    id: list.id,
+    label: list.name,
+    noun: list.noun,
+    hasType: list.id === "categories",
+    canAdd: list.add,
+    canEdit: list.edit,
+    canDelete: list.del,
+    items: list.values.map((value) => ({
+      id: value.id,
+      name: value.code ? `${value.code} · ${value.name}` : value.name,
+      code: value.code,
+      type: value.type,
+      used: value.used,
+      locked: value.locked,
+    })),
+  };
+}
+
+/** The name to send back: strip the "4000 · " display prefix for account codes. */
+const plainName = (item: Item, name: string) => (item.code && name.startsWith(`${item.code} · `) ? name.slice(item.code.length + 3) : name);
+const errorText = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong");
 type Toast = { id: number; message: string; undo?: () => void; info?: boolean };
 
-const mk = (prefix: string, rows: [string, number, string?][]): Item[] =>
-  rows.map(([name, used, type], index) => ({ id: `${prefix}-${index}`, name, used, type }));
-
-const INITIAL_LISTS: DataList[] = [
-  {
-    id: "categories",
-    label: "Transaction categories",
-    noun: "category",
-    hasType: true,
-    items: mk("cat", [
-      ["Rental income", 1842, "Revenue"],
-      ["Other income", 214, "Revenue"],
-      ["Interest / loan repayments", 512, "Expense"],
-      ["Maintenance", 684, "Expense"],
-      ["Management fees", 312, "Expense"],
-      ["Rates & strata", 602, "Expense"],
-      ["Insurance", 96, "Expense"],
-      ["Other expenses", 187, "Expense"],
-      ["Land tax", 0, "Expense"],
-    ]),
-  },
-  {
-    id: "sub-categories",
-    label: "Sub-categories",
-    noun: "sub-category",
-    items: mk("sub", [["Repairs", 402], ["Gardening", 0], ["Pest control", 61], ["Council rates", 284], ["Body corporate", 318], ["Water rates", 211]]),
-  },
-  {
-    id: "account-codes",
-    label: "Account codes",
-    noun: "account code",
-    items: mk("code", [["4000 · Gross rent", 1790], ["4010 · Other rental income", 214], ["6110 · Body corporate fees", 318], ["6140 · Council rates", 284], ["6180 · Interest on loans", 512], ["6230 · Repairs & maintenance", 684], ["6420 · Land tax", 0]]),
-  },
-  { id: "property-types", label: "Property types", noun: "property type", items: mk("pt", [["House", 92], ["Apartment", 71], ["Townhouse", 38], ["Commercial", 17]]) },
-  { id: "property-statuses", label: "Property statuses", noun: "status", items: mk("ps", [["Rented", 141], ["Vacant", 19], ["Available for rent", 12], ["Self occupied", 23], ["Listed for sale", 9], ["Under renovation", 14]]) },
-  { id: "entity-types", label: "Entity types", noun: "entity type", items: mk("et", [["Individual", 48], ["Trust", 39], ["Company", 22], ["SMSF", 18], ["Partnership", 11], ["Joint", 5]]) },
-  { id: "document-types", label: "Document types", noun: "document type", items: mk("dt", [["Bank statement", 512], ["Invoice", 301], ["Rates notice", 122], ["Lease agreement", 84], ["Insurance policy", 49], ["Depreciation schedule", 26]]) },
-  { id: "modes", label: "Modes of transaction", noun: "mode", items: mk("md", [["Bank transfer", 3204], ["Direct debit", 942], ["Card", 488], ["Cash", 61], ["Cheque", 12]]) },
-];
 
 const TYPES = ["Expense", "Revenue", "Capital"];
 
@@ -109,12 +106,12 @@ function Dialog({ title, subtitle, onClose, children, footer }: { title: string;
 // ============================================================================
 
 export default function DataSettingsPage() {
-  const [lists, setLists] = useState<DataList[]>(INITIAL_LISTS);
+  const [lists, setLists] = useState<DataList[]>([]);
+  const [orgId, setOrgId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<ListId>("categories");
   // Order saved for each list; the working order differs until "Save order".
-  const [savedOrder, setSavedOrder] = useState<Record<string, string[]>>(() =>
-    Object.fromEntries(INITIAL_LISTS.map((list) => [list.id, list.items.map((item) => item.id)])),
-  );
+  const [savedOrder, setSavedOrder] = useState<Record<string, string[]>>({});
   const [lifted, setLifted] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -128,7 +125,26 @@ export default function DataSettingsPage() {
   const [exporting, setExporting] = useState<{ format: "csv" | "xlsx"; ids: ListId[]; perSheet: boolean } | null>(null);
   const toastId = useRef(0);
 
-  const list = lists.find((entry) => entry.id === activeId)!;
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const id = await myOrgId();
+        const loaded = (await fetchMasterData(id)).map(toDataList);
+        if (cancelled) return;
+        setOrgId(id);
+        setLists(loaded);
+        setSavedOrder(Object.fromEntries(loaded.map((entry) => [entry.id, entry.items.map((item) => item.id)])));
+      } catch (error) {
+        if (!cancelled) setLoadError(errorText(error));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const list = lists.find((entry) => entry.id === activeId) ?? EMPTY_LIST;
   const orderChanged = list.items.map((item) => item.id).join() !== savedOrder[activeId]?.join();
 
   function toast(message: string, undo?: () => void, info?: boolean) {
@@ -156,13 +172,21 @@ export default function DataSettingsPage() {
     setLifted(null);
   }
 
-  function saveOrder() {
+  async function saveOrder() {
+    if (!orgId) return;
     const previous = savedOrder[activeId];
     const current = list.items.map((item) => item.id);
     const id = activeId;
+    try {
+      await saveListOrder(orgId, id, current);
+    } catch (error) {
+      toast(`Order not saved: ${errorText(error)}`, undefined, true);
+      return;
+    }
     setSavedOrder((all) => ({ ...all, [id]: current }));
     setLifted(null);
     toast("Order saved for everyone in your organisation.", () => {
+      void saveListOrder(orgId, id, previous).catch((error) => toast(`Undo failed: ${errorText(error)}`, undefined, true));
       setSavedOrder((all) => ({ ...all, [id]: previous }));
       setLists((all) =>
         all.map((entry) => {
@@ -182,22 +206,42 @@ export default function DataSettingsPage() {
     if (from !== -1 && from !== overIndex) move(from, overIndex);
   }
 
-  function addItem(event: FormEvent) {
+  async function addItem(event: FormEvent) {
     event.preventDefault();
     const name = newName.trim();
-    if (!name) return;
-    const item: Item = { id: `${activeId}-new-${++toastId.current}`, name, used: 0, type: list.hasType ? newType : undefined };
+    if (!name || !orgId) return;
+    const id = activeId;
+    let created;
+    try {
+      created = await createListValue(orgId, id, { name, type: list.hasType ? newType : undefined });
+    } catch (error) {
+      toast(`“${name}” not added: ${errorText(error)}`, undefined, true);
+      return;
+    }
+    const item: Item = { id: created.id, name: created.name, used: 0, type: created.type, locked: created.locked };
     const next = list.items.slice();
     const index = newPosition === "top" ? 0 : newPosition === "end" ? next.length : Math.min(next.length, Number(newPosition) + 1);
     next.splice(index, 0, item);
-    updateItems(activeId, next);
-    setSavedOrder((all) => ({ ...all, [activeId]: next.map((entry) => entry.id) }));
+    if (index !== next.length - 1) {
+      await saveListOrder(orgId, id, next.map((entry) => entry.id)).catch((error) => toast(`Position not saved: ${errorText(error)}`, undefined, true));
+    }
+    updateItems(id, next);
+    setSavedOrder((all) => ({ ...all, [id]: next.map((entry) => entry.id) }));
     setNewName("");
     toast(`“${name}” added at position ${index + 1}.`);
   }
 
-  function saveEdit() {
-    if (!editing || !editing.name.trim()) return;
+  async function saveEdit() {
+    if (!editing || !editing.name.trim() || !orgId) return;
+    try {
+      await updateListValue(orgId, activeId, editing.item.id, {
+        name: plainName(editing.item, editing.name.trim()),
+        type: list.hasType ? editing.type : undefined,
+      });
+    } catch (error) {
+      toast(`Not saved: ${errorText(error)}`, undefined, true);
+      return;
+    }
     updateItems(
       activeId,
       list.items.map((item) => (item.id === editing.item.id ? { ...item, name: editing.name.trim(), type: list.hasType ? editing.type : item.type } : item)),
@@ -206,9 +250,18 @@ export default function DataSettingsPage() {
     setEditing(null);
   }
 
-  function confirmDelete() {
-    if (!deleting) return;
+  async function confirmDelete() {
+    if (!deleting || !orgId) return;
     const { item, moveTo } = deleting;
+    // The API refuses (409) to delete a value records still use; moving those
+    // records to another value is not built yet, so the error is shown as is.
+    try {
+      await deleteListValue(orgId, activeId, item.id);
+    } catch (error) {
+      toast(`“${item.name}” not deleted: ${errorText(error)}`, undefined, true);
+      setDeleting(null);
+      return;
+    }
     const next = list.items
       .filter((entry) => entry.id !== item.id)
       .map((entry) => (entry.id === moveTo ? { ...entry, used: entry.used + item.used } : entry));
@@ -243,7 +296,7 @@ export default function DataSettingsPage() {
   }
 
   const total = list.items.reduce((sum, item) => sum + item.used, 0);
-  const lockedCount = list.items.filter((item) => isLockedValue(activeId, item.name)).length;
+  const lockedCount = list.items.filter((item) => (item.locked ?? isLockedValue(activeId, item.name))).length;
   const explainLock = (item: Item) => toast(`“${item.name}”: ${LOCKED_MESSAGE}`, undefined, true);
   const deleteTargets = deleting ? list.items.filter((item) => item.id !== deleting.item.id) : [];
   const deleteReady = deleting ? (deleting.item.used === 0 || (deleting.moveTo && deleting.confirm.trim() === "DELETE")) : false;
@@ -263,6 +316,12 @@ export default function DataSettingsPage() {
           Export all lists
         </button>
       </div>
+
+      {loadError ? (
+        <div role="alert" className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-[13px] text-red-800">
+          Couldn&apos;t load your data settings: {loadError}
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-6 items-start">
         {/* Lists */}
@@ -328,7 +387,7 @@ export default function DataSettingsPage() {
           <div className="flex flex-col gap-1.5 px-6 pb-5" onDragEnd={() => setDragId(null)}>
             {list.items.map((item, index) => {
               const isLifted = item.id === lifted || item.id === dragId;
-              const locked = isLockedValue(activeId, item.name);
+              const locked = (item.locked ?? isLockedValue(activeId, item.name));
               return (
                 <div
                   key={item.id}
@@ -384,12 +443,13 @@ export default function DataSettingsPage() {
                       </button>
                     ) : (
                       <>
-                        <button type="button" className={btnSm} onClick={() => setEditing({ item, name: item.name, type: item.type ?? "Expense" })}>
+                        <button type="button" className={btnSm} disabled={list.canEdit === false} onClick={() => setEditing({ item, name: item.name, type: item.type ?? "Expense" })}>
                           Edit
                         </button>
                         <button
                           type="button"
                           className={btnDangerSm}
+                          disabled={list.canDelete === false}
                           onClick={() => setDeleting({ item, moveTo: list.items.find((entry) => entry.id !== item.id)?.id ?? "", confirm: "" })}
                         >
                           Delete
@@ -402,7 +462,7 @@ export default function DataSettingsPage() {
             })}
           </div>
 
-          <form onSubmit={addItem} className="flex flex-wrap items-end gap-3 px-6 py-4 border-t border-slate-100 bg-slate-50/50">
+          {list.canAdd === false ? null : <form onSubmit={addItem} className="flex flex-wrap items-end gap-3 px-6 py-4 border-t border-slate-100 bg-slate-50/50">
             <label className="flex flex-col gap-1.5 flex-1 min-w-[200px]">
               <span className={labelClass}>New {list.noun}</span>
               <input className={inputClass} value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="e.g. Strata special levy" />
@@ -432,7 +492,7 @@ export default function DataSettingsPage() {
             <button type="submit" disabled={!newName.trim()} className="h-10 px-5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[13px] rounded-lg transition cursor-pointer disabled:opacity-50">
               Add {list.noun}
             </button>
-          </form>
+          </form>}
           <div className="flex justify-between flex-wrap gap-2 px-6 py-3 border-t border-slate-100 text-xs text-slate-500">
             <span>Drag the handle, or use ↑ ↓ with the keyboard · {total.toLocaleString("en-AU")} records use this list</span>
             <span>Every change is saved to the audit trail</span>

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import AddressAutocomplete from "@/app/components/AddressAutocomplete";
 import { InviteResult, buildInviteLink, type InviteResponse } from "../../_console/components/InviteResult";
-import { Card, Field, Notice, PageHeader, PendingAction } from "../../_console/components/ui";
+import { Card, Field, Notice, PageHeader } from "../../_console/components/ui";
+import { uploadOrgLogo } from "../../_console/lib/orgAdminApi";
 import { apiPost } from "../../_console/lib/api";
 import { invalidateResource } from "../../_console/lib/useResource";
 
@@ -19,6 +20,7 @@ type Form = {
   maxRms: string;
   maxClients: string;
   storage: string;
+  trialEndsAt: string;
   adminFirstName: string;
   adminLastName: string;
   adminEmail: string;
@@ -30,11 +32,12 @@ const EMPTY: Form = {
   name: "",
   address: "",
   timeZone: "Australia/Sydney",
-  fyStart: "1 July (ATO)",
+  fyStart: "7",
   maxAccountants: "20",
   maxRms: "5",
   maxClients: "150",
   storage: "50 GB",
+  trialEndsAt: "",
   adminFirstName: "",
   adminLastName: "",
   adminEmail: "",
@@ -114,6 +117,7 @@ export default function CreateOrganisationPage() {
   const [step, setStep] = useState<Step>(1);
   const [form, setForm] = useState<Form>(EMPTY);
   const [touched, setTouched] = useState(false);
+  const [logo, setLogo] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{
@@ -156,7 +160,15 @@ export default function CreateOrganisationPage() {
         // The API stores one seat limit: accountants + RMs + clients + the admin.
         max_users_allowed:
           (Number(form.maxAccountants) || 0) + (Number(form.maxRms) || 0) + (Number(form.maxClients) || 0) + 1,
+        time_zone: form.timeZone,
+        fy_start_month: Number(form.fyStart) || 7,
+        storage_limit_gb: Number.parseInt(form.storage, 10) || undefined,
+        trial_ends_at: form.trialEndsAt || undefined,
       });
+      if (logo) {
+        // Non-fatal: the organisation exists; the logo can be added from Edit details.
+        await uploadOrgLogo(created.organization.id, logo).catch((logoError) => console.error("logo upload failed", logoError));
+      }
       invalidateResource("super:");
 
       try {
@@ -278,9 +290,16 @@ export default function CreateOrganisationPage() {
                 >
                   Logo
                 </span>
-                <PendingAction small reason="Logo upload needs an organisation logo endpoint">
-                  Upload logo
-                </PendingAction>
+                <label className="cpc-btn cpc-btn-sm" htmlFor="co-logo" style={{ cursor: "pointer" }}>
+                  {logo ? logo.name : "Upload logo"}
+                </label>
+                <input
+                  id="co-logo"
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.svg,.webp"
+                  style={{ display: "none" }}
+                  onChange={(e) => setLogo(e.target.files?.[0] ?? null)}
+                />
                 <span className="cpc-small cpc-muted">Optional. The admin can add it later.</span>
               </div>
               <div className="cpc-form-grid">
@@ -305,7 +324,10 @@ export default function CreateOrganisationPage() {
                 </Field>
                 <Field label="Financial year starts" htmlFor="co-fy">
                   <select id="co-fy" className="cpc-select" value={form.fyStart} onChange={(e) => set("fyStart", e.target.value)}>
-                    <option>1 July (ATO)</option>
+                    <option value="7">1 July (ATO)</option>
+                    <option value="1">1 January</option>
+                    <option value="4">1 April</option>
+                    <option value="10">1 October</option>
                   </select>
                 </Field>
               </div>
@@ -323,6 +345,9 @@ export default function CreateOrganisationPage() {
                     <option>50 GB</option>
                     <option>100 GB</option>
                   </select>
+                </Field>
+                <Field label="Trial ends" htmlFor="co-trial">
+                  <input id="co-trial" className="cpc-input" type="date" value={form.trialEndsAt} onChange={(e) => set("trialEndsAt", e.target.value)} />
                 </Field>
               </div>
             </>

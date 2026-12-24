@@ -50,6 +50,8 @@ export default function AdminPage() {
   const [organizationName, setOrganizationName] = useState("");
   const [invitedUsers, setInvitedUsers] = useState<InvitedUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // Real org totals from GET /api/orgs/{orgId}/metrics (platformmetrics).
+  const [orgTotals, setOrgTotals] = useState<{ properties: number; entities: number; documents: number } | null>(null);
 
   // Toast System State
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -121,6 +123,15 @@ export default function AdminPage() {
         if (orgRes.ok) {
           const data = await orgRes.json();
           setOrganizationName(data.organization?.name || "");
+          const orgId = data.organization?.id;
+          if (orgId) {
+            fetch(`/api/orgs/${encodeURIComponent(orgId)}/metrics`, { headers: { Authorization: `Bearer ${token}` } })
+              .then((res) => (res.ok ? res.json() : null))
+              .then((metrics) => {
+                if (metrics) setOrgTotals({ properties: metrics.properties, entities: metrics.entities, documents: metrics.documents });
+              })
+              .catch(() => undefined);
+          }
         }
 
         if (invitedRes.ok) {
@@ -557,13 +568,13 @@ export default function AdminPage() {
               <div className="snapshot-row">
                 <span className="snapshot-label">Properties</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">218</span>
+                  <span className="snapshot-count">{orgTotals ? orgTotals.properties.toLocaleString() : "218"}</span>
                 </div>
               </div>
               <div className="snapshot-row">
                 <span className="snapshot-label">Entities</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">143</span>
+                  <span className="snapshot-count">{orgTotals ? orgTotals.entities.toLocaleString() : "143"}</span>
                 </div>
               </div>
               <div className="snapshot-row">
@@ -575,7 +586,7 @@ export default function AdminPage() {
               <div className="snapshot-row">
                 <span className="snapshot-label">Documents</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">1,094</span>
+                  <span className="snapshot-count">{orgTotals ? orgTotals.documents.toLocaleString() : "1,094"}</span>
                 </div>
               </div>
             </div>

@@ -37,33 +37,12 @@ interface ClientData {
   entities: number | string;
   transactions: number | string;
   portfolioValue: string;
+  portfolioAmount: number | null;
   unclassified: number | string;
   documents: number | string;
   avatarBg: string;
   avatar: string;
 }
-
-const FIRST_NAMES = [
-  "Emily", "James", "Sophia", "Michael", "Jessica", "David", "Sarah", "Thomas", "John", "Olivia",
-  "Robert", "Maria", "William", "Linda", "Richard", "Barbara", "Joseph", "Susan", "Charles", "Margaret",
-  "Daniel", "Patricia", "Matthew", "Jennifer", "Anthony", "Elizabeth", "Mark", "Dorothy", "Donald", "Lisa",
-  "Steven", "Nancy", "Paul", "Karen", "Andrew", "Betty", "Joshua", "Helen", "Kenneth", "Sandra"
-];
-
-const LAST_NAMES = [
-  "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Rodriguez", "Martinez",
-  "Hernandez", "Lopez", "Gonzalez", "Wilson", "Anderson", "Thomas", "Taylor", "Moore", "Jackson", "Martin",
-  "Lee", "Perez", "Thompson", "White", "Harris", "Sanchez", "Clark", "Ramirez", "Lewis", "Robinson",
-  "Walker", "Young", "Allen", "King", "Wright", "Scott", "Torres", "Nguyen", "Hill", "Flores"
-];
-
-const ACCOUNTANTS = [
-  { name: "Akash Sharma", avatar: "AK", bg: "bg-blue-100 text-blue-800" },
-  { name: "Satnam Singh", avatar: "SN", bg: "bg-teal-100 text-teal-800" },
-  { name: "Priya Rajan", avatar: "PR", bg: "bg-purple-100 text-purple-800" },
-  { name: "Jessica Tran", avatar: "JT", bg: "bg-indigo-100 text-indigo-800" },
-  { name: "Michael Chen", avatar: "MC", bg: "bg-amber-100 text-amber-800" }
-];
 
 const AVATAR_BGS = [
   "bg-purple-100 text-purple-700",
@@ -76,162 +55,34 @@ const AVATAR_BGS = [
 ];
 
 // Generates exactly 84 mock clients (71 Registered, 13 Pending)
-const generateMockClients = (): ClientData[] => {
-  const list: ClientData[] = [
-    {
-      id: "sneha-bansal",
-      name: "Sneha Bansal",
-      email: "sneha@email.com",
-      status: "Registered",
-      accountant: "Akash Sharma",
-      accountantAvatar: "AK",
-      accountantBg: "bg-blue-100 text-blue-800",
-      properties: 8,
-      entities: 4,
-      transactions: 312,
-      portfolioValue: "$7.2M",
-      unclassified: 24,
-      documents: 18,
-      avatarBg: "bg-purple-100 text-purple-700",
-      avatar: "SB"
-    },
-    {
-      id: "raj-patel",
-      name: "Raj Patel",
-      email: "raj@email.com",
-      status: "Registered",
-      accountant: "Satnam Singh",
-      accountantAvatar: "SN",
-      accountantBg: "bg-teal-100 text-teal-800",
-      properties: 6,
-      entities: 3,
-      transactions: 248,
-      portfolioValue: "$5.8M",
-      unclassified: 11,
-      documents: 14,
-      avatarBg: "bg-blue-100 text-blue-700",
-      avatar: "RP"
-    },
-    {
-      id: "li-chen",
-      name: "Li Chen",
-      email: "li@email.com",
-      status: "Registered",
-      accountant: "Priya Rajan",
-      accountantAvatar: "PR",
-      accountantBg: "bg-purple-100 text-purple-800",
-      properties: 5,
-      entities: 5,
-      transactions: 196,
-      portfolioValue: "$4.9M",
-      unclassified: 0,
-      documents: 22,
-      avatarBg: "bg-emerald-100 text-emerald-700",
-      avatar: "LC"
-    },
-    {
-      id: "mark-williams",
-      name: "Mark Williams",
-      email: "mark@email.com",
-      status: "Registered",
-      accountant: "Akash Sharma",
-      accountantAvatar: "AK",
-      accountantBg: "bg-blue-100 text-blue-800",
-      properties: 4,
-      entities: 2,
-      transactions: 144,
-      portfolioValue: "$3.6M",
-      unclassified: 7,
-      documents: 9,
-      avatarBg: "bg-amber-100 text-amber-700",
-      avatar: "MW"
-    },
-    {
-      id: "david-kim",
-      name: "David Kim",
-      email: "david@email.com",
-      status: "Pending",
-      accountant: "—",
-      properties: "—",
-      entities: "—",
-      transactions: "—",
-      portfolioValue: "—",
-      unclassified: "—",
-      documents: "—",
-      avatarBg: "bg-rose-100 text-rose-700",
-      avatar: "DK"
-    }
-  ];
+interface OrgReportClient {
+  id: string;
+  name: string;
+  email: string;
+  isActive: boolean;
+  accountant: string;
+  entities: number;
+  properties: number;
+  value: number;
+  transactions: number;
+  toReview: number;
+  documents: number;
+}
 
-  let pendingCreated = 1;
-  let registeredCreated = 4;
+const initialsOf = (name: string, email: string) =>
+  name
+    ? name
+        .split(" ")
+        .filter(Boolean)
+        .map((n) => n[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : email.slice(0, 2).toUpperCase();
 
-  for (let i = 5; i < 84; i++) {
-    let status: "Registered" | "Pending" = "Registered";
-    if (pendingCreated < 13 && (i % 6 === 0 || registeredCreated >= 71)) {
-      status = "Pending";
-      pendingCreated++;
-    } else {
-      registeredCreated++;
-    }
-
-    const first = FIRST_NAMES[i % FIRST_NAMES.length];
-    const last = LAST_NAMES[(i * 3) % LAST_NAMES.length];
-    const name = `${first} ${last}`;
-    const email = `${first.toLowerCase()}.${last.toLowerCase()}@email.com`;
-    const id = `${first.toLowerCase()}-${last.toLowerCase()}-${i}`;
-    const avatar = `${first[0]}${last[0]}`;
-    const avatarBg = AVATAR_BGS[i % AVATAR_BGS.length];
-
-    if (status === "Pending") {
-      list.push({
-        id,
-        name,
-        email,
-        status,
-        accountant: "—",
-        properties: "—",
-        entities: "—",
-        transactions: "—",
-        portfolioValue: "—",
-        unclassified: "—",
-        documents: "—",
-        avatarBg,
-        avatar
-      });
-    } else {
-      const acc = ACCOUNTANTS[i % ACCOUNTANTS.length];
-      const properties = (i % 4) + 1; // avg around 2.5 properties/client
-      const entities = (i % 3) + 1;
-      const transactions = (i % 120) + 40;
-      const valueVal = ((i % 8) + 0.6).toFixed(1);
-      const portfolioValue = `$${valueVal}M`;
-      const unclassifiedOptions = [0, 0, 1, 2, 4, 6, 8, 12, 18, 25];
-      const unclassified = unclassifiedOptions[i % unclassifiedOptions.length];
-      const documents = (i % 12) + 4;
-
-      list.push({
-        id,
-        name,
-        email,
-        status,
-        accountant: acc.name,
-        accountantAvatar: acc.avatar,
-        accountantBg: acc.bg,
-        properties,
-        entities,
-        transactions,
-        portfolioValue,
-        unclassified,
-        documents,
-        avatarBg,
-        avatar
-      });
-    }
-  }
-
-  return list;
-};
+/** Exact to the cent; never rounded or abbreviated. */
+const exactMoney = (value: number) =>
+  `${value < 0 ? "-" : ""}$${Math.abs(value).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 interface Toast {
   id: string;
@@ -248,6 +99,7 @@ export default function ClientsPage() {
   const [propertiesFilter, setPropertiesFilter] = useState<"All" | "1-2" | "3-4" | "5+">("All");
   const [portfolioFilter, setPortfolioFilter] = useState<"All" | "lt2" | "2to5" | "gt5">("All");
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Drawer details state
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -267,80 +119,80 @@ export default function ClientsPage() {
   useEffect(() => {
     async function loadClients() {
       try {
-        const initialMockList = generateMockClients();
         const session = (await getSession()) as SessionWithIdToken | null;
         if (!session) {
-          setClients(initialMockList);
-          setIsLoading(false);
+          setLoadError("Your session has expired. Please sign in again.");
           return;
         }
-
         const token = session.getIdToken().getJwtToken();
-        const res = await fetch("/api/users/me/invited", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const headers = { Authorization: `Bearer ${token}` };
 
-        if (res.ok) {
-          const data = await res.json();
-          const invitedUsers: InvitedUser[] = data.users || [];
+        // Registered clients and their holdings: core API orgreports
+        // (GET /orgs/{orgId}/reports/clients). Pending invites still come
+        // from the invited-users list, since they are not org members yet.
+        const meRes = await fetch("/api/users/me", { headers });
+        const me = meRes.ok ? await meRes.json() : null;
+        const orgId: string | undefined = me?.orgId || me?.organization?.id || me?.org_id;
+        if (!orgId) throw new Error("Couldn't work out your organisation");
 
-          // Filter out users with role 'client'
-          const dbClients = invitedUsers.filter(
-            (user) => user.role.toLowerCase() === "client"
-          );
-
-          // Merge dynamic database clients with mock clients
-          const currentMockList = [...initialMockList];
-          dbClients.forEach((dbCli) => {
-            const alreadyExists = currentMockList.some(
-              (mock) => mock.email.toLowerCase() === dbCli.email.toLowerCase()
-            );
-
-            if (!alreadyExists) {
-              const initials = dbCli.name
-                ? dbCli.name
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()
-                : dbCli.email.slice(0, 2).toUpperCase();
-
-              const seed = dbCli.email.length;
-              const status = dbCli.status === "ACCEPTED" ? "Registered" : "Pending";
-              const isPending = status === "Pending";
-
-              const acc = ACCOUNTANTS[seed % ACCOUNTANTS.length];
-              const avatarBg = AVATAR_BGS[seed % AVATAR_BGS.length];
-
-              currentMockList.unshift({
-                id: dbCli.id,
-                name: dbCli.name || "Onboarding Client",
-                email: dbCli.email,
-                status: status,
-                accountant: isPending ? "—" : acc.name,
-                accountantAvatar: isPending ? "" : acc.avatar,
-                accountantBg: isPending ? "" : acc.bg,
-                properties: isPending ? "—" : (seed % 5) + 1,
-                entities: isPending ? "—" : (seed % 3) + 1,
-                transactions: isPending ? "—" : (seed % 100) + 40,
-                portfolioValue: isPending ? "—" : `$${((seed % 6) + 1.5).toFixed(1)}M`,
-                unclassified: isPending ? "—" : seed % 12,
-                documents: isPending ? "—" : (seed % 10) + 4,
-                avatarBg: avatarBg,
-                avatar: initials,
-              });
-            }
-          });
-          setClients(currentMockList);
-        } else {
-          setClients(initialMockList);
+        const [reportRes, invitedRes] = await Promise.all([
+          fetch(`/api/orgs/${encodeURIComponent(orgId)}/reports/clients`, { headers }),
+          fetch("/api/users/me/invited", { headers }),
+        ]);
+        if (!reportRes.ok) {
+          const body = await reportRes.json().catch(() => ({}));
+          throw new Error(body.error || `Failed to load clients (${reportRes.status})`);
         }
+        const report: { items: OrgReportClient[] } = await reportRes.json();
+        const list: ClientData[] = report.items.map((c, i) => ({
+          id: c.id,
+          name: c.name,
+          email: c.email,
+          status: "Registered",
+          accountant: c.accountant || "Unassigned",
+          accountantAvatar: c.accountant ? initialsOf(c.accountant, "") : "",
+          accountantBg: c.accountant ? "bg-blue-100 text-blue-800" : "",
+          properties: c.properties,
+          entities: c.entities,
+          transactions: c.transactions,
+          portfolioValue: exactMoney(c.value),
+          portfolioAmount: c.value,
+          unclassified: c.toReview,
+          documents: c.documents,
+          avatarBg: AVATAR_BGS[i % AVATAR_BGS.length],
+          avatar: initialsOf(c.name, c.email),
+        }));
+
+        if (invitedRes.ok) {
+          const data = await invitedRes.json();
+          const invitedUsers: InvitedUser[] = data.users || [];
+          const known = new Set(list.map((c) => c.email.toLowerCase()));
+          invitedUsers
+            .filter((u) => u.role.toLowerCase() === "client" && u.status !== "ACCEPTED" && !known.has(u.email.toLowerCase()))
+            .forEach((u, i) => {
+              list.push({
+                id: u.id,
+                name: u.name || "Onboarding Client",
+                email: u.email,
+                status: "Pending",
+                accountant: "—",
+                properties: "—",
+                entities: "—",
+                transactions: "—",
+                portfolioValue: "—",
+                portfolioAmount: null,
+                unclassified: "—",
+                documents: "—",
+                avatarBg: AVATAR_BGS[i % AVATAR_BGS.length],
+                avatar: initialsOf(u.name, u.email),
+              });
+            });
+        }
+        setClients(list);
+        setLoadError(null);
       } catch (err) {
         console.error("Failed to load clients:", err);
-        setClients(generateMockClients());
+        setLoadError(err instanceof Error ? err.message : "Failed to load clients");
       } finally {
         setIsLoading(false);
       }
@@ -360,15 +212,9 @@ export default function ClientsPage() {
     const totalProps = registeredClients.reduce((acc, c) => acc + (typeof c.properties === "number" ? c.properties : 0), 0);
     const avgProps = registered ? (totalProps / registered).toFixed(1) : "0.0";
 
-    // Extract millions value e.g. "$7.2M" -> 7.2
-    const totalPortfolio = clients.reduce((acc, c) => {
-      if (c.portfolioValue && c.portfolioValue !== "—") {
-        const val = parseFloat(c.portfolioValue.replace(/[^0-9.]/g, ""));
-        return acc + (isNaN(val) ? 0 : val);
-      }
-      return acc;
-    }, 0);
-    const avgPortfolio = total ? (totalPortfolio / total).toFixed(1) : "0.0";
+    const valued = clients.filter((c) => c.portfolioAmount != null);
+    const totalPortfolio = valued.reduce((acc, c) => acc + (c.portfolioAmount ?? 0), 0);
+    const avgPortfolio = exactMoney(valued.length ? totalPortfolio / valued.length : 0);
 
     return {
       total,
@@ -408,8 +254,8 @@ export default function ClientsPage() {
         if (propertiesFilter === "5+" && props < 5) return false;
       }
       if (portfolioFilter !== "All") {
-        const value = parseFloat(String(client.portfolioValue).replace(/[^0-9.]/g, ""));
-        if (!Number.isFinite(value)) return false;
+        if (client.portfolioAmount == null) return false;
+        const value = client.portfolioAmount / 1_000_000; // bands are in $M
         if (portfolioFilter === "lt2" && value >= 2) return false;
         if (portfolioFilter === "2to5" && (value < 2 || value > 5)) return false;
         if (portfolioFilter === "gt5" && value <= 5) return false;
@@ -446,6 +292,11 @@ export default function ClientsPage() {
 
   return (
     <div className="flex flex-col gap-8 pb-12 w-full animate-fade-in font-sans relative">
+      {loadError ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <strong className="font-semibold">Couldn&apos;t load clients.</strong> {loadError}
+        </div>
+      ) : null}
       <style dangerouslySetInnerHTML={{__html: `
         @keyframes slideInRight {
           from { transform: translateX(100%); }
@@ -520,7 +371,7 @@ export default function ClientsPage() {
 
         <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] transition hover:shadow-md hover:translate-y-[-2px] duration-200">
           <p className="!text-[11.5px] font-bold text-slate-400 uppercase tracking-wider font-sans">Avg portfolio / client</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block text-slate-900">${stats.avgPortfolio}M</span>
+          <span className="!text-[28px] font-semibold mt-1.5 block text-slate-900">{stats.avgPortfolio}</span>
           <p className="!text-[12px] text-slate-500 mt-1">Across all clients</p>
         </div>
       </div>

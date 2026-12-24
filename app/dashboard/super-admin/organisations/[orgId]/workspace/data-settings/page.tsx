@@ -1,17 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DataTable } from "../../../../../_console/components/DataTable";
 import { useWorkspaceOrg, workspacePath } from "../../../../../_console/components/Workspace";
 import { BackLink, Badge, Card, EmptyState, Notice, PageHeader, Tabs } from "../../../../../_console/components/ui";
 import { exportRows } from "../../../../../_console/lib/export";
 import { formatDateTime, formatNumber } from "../../../../../_console/lib/format";
 import { LOCKED_MESSAGE, isLockedValue } from "../../../../../_console/lib/lockedValues";
-import { currentAdmin } from "../../../../../_console/lib/superAdminData";
-import { orgLists, type ListId, type ListValue, type OrgList } from "../../../../../_console/lib/workspaceData";
+import { fetchMasterData, type ApiOrgList } from "../../../../../_console/lib/masterDataApi";
+import type { ListId, ListValue, OrgList } from "../../../../../_console/lib/workspaceData";
 
 /** The value's name, or for account codes its code, as the locked list knows it. */
 const lockKey = (listId: ListId, value: ListValue) => (listId === "account-codes" ? value.code ?? "" : value.name);
+/** The API's `locked` flag wins; the frontend list is the fallback. */
+const isLocked = (listId: ListId, value: ListValue) => (value as { locked?: boolean }).locked ?? isLockedValue(listId, lockKey(listId, value));
 
 /**
  * Super admin: view-only look at one organisation's data settings. Only the
@@ -19,12 +21,31 @@ const lockKey = (listId: ListId, value: ListValue) => (listId === "account-codes
  * on are locked for everyone.
  */
 export default function WorkspaceDataSettingsPage() {
-  const { org, loading } = useWorkspaceOrg();
-  const adminName = org ? currentAdmin(org)?.name || currentAdmin(org)?.email : null;
+  const { org, loading: orgLoading } = useWorkspaceOrg();
   const orgName = org?.name ?? "this organisation";
 
   const orgKey = org?.id ?? "";
-  const lists = useMemo(() => (orgKey ? orgLists(orgKey, adminName) : []), [orgKey, adminName]);
+  const [lists, setLists] = useState<ApiOrgList[]>([]);
+  const [listsLoading, setListsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!orgKey) return;
+    let cancelled = false;
+    fetchMasterData(orgKey)
+      .then((next) => {
+        if (!cancelled) setLists(next);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : "Couldn't load data settings");
+      })
+      .finally(() => {
+        if (!cancelled) setListsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgKey]);
+  const loading = orgLoading || (Boolean(orgKey) && listsLoading);
   const [activeId, setActiveId] = useState<ListId>("account-codes");
   const [query, setQuery] = useState("");
 
@@ -47,7 +68,7 @@ export default function WorkspaceDataSettingsPage() {
         { header: "Value", value: (row: Row) => row.value.name },
         { header: "Type", value: (row: Row) => row.value.type ?? "" },
         { header: "Category", value: (row: Row) => row.value.parent ?? "" },
-        { header: "Locked", value: (row: Row) => (isLockedValue(row.list.id, lockKey(row.list.id, row.value)) ? "Yes" : "No") },
+        { header: "Locked", value: (row: Row) => (isLocked(row.list.id, row.value) ? "Yes" : "No") },
         { header: "Used in", value: (row: Row) => row.value.used },
         { header: "Last changed", value: (row: Row) => formatDateTime(row.value.changedAt) },
         { header: "Changed by", value: (row: Row) => row.value.changedBy },
@@ -74,6 +95,12 @@ export default function WorkspaceDataSettingsPage() {
       <Notice tone="blue" title="View only">
         Only {orgName}&apos;s admin can change these lists. Values marked Locked are used by the app&apos;s logic and can only be changed by the IT team.
       </Notice>
+
+      {loadError ? (
+        <Notice tone="red" title="Couldn't load data settings">
+          {loadError}
+        </Notice>
+      ) : null}
 
       <Card
         flush
@@ -124,14 +151,14 @@ export default function WorkspaceDataSettingsPage() {
               id: "locked",
               header: "Editing",
               cell: (value) =>
-                isLockedValue(activeId, lockKey(activeId, value)) ? (
+                isLocked(activeId, value) ? (
                   <span title={LOCKED_MESSAGE}>
                     <Badge tone="gray">Locked</Badge>
                   </span>
                 ) : (
                   <Badge tone="green">Admin can edit</Badge>
                 ),
-              sortValue: (value) => (isLockedValue(activeId, lockKey(activeId, value)) ? 0 : 1),
+              sortValue: (value) => (isLocked(activeId, value) ? 0 : 1),
             },
             { id: "used", header: "Used in", align: "right", cell: (value) => <span className="cpc-num">{formatNumber(value.used)}</span>, sortValue: (value) => value.used },
             {

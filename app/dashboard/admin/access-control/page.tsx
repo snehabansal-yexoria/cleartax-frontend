@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { getSession } from "@/src/lib/session";
 import { requestPasswordReset } from "@/src/lib/auth";
 import { formatDateAU, formatTimeAU } from "@/src/lib/dates";
+import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
+import type { OrgUser } from "../../_console/lib/orgAdminApi";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -158,7 +160,8 @@ function csvCell(value: string | number) {
 /* ----------------------------------------------------------------------- page */
 
 export default function AdminAccessControlPage() {
-  const [people, setPeople] = useState<Person[]>(SAMPLE);
+  const [people, setPeople] = useState<Person[]>(SHOW_SAMPLE_DATA ? SAMPLE : []);
+  const [orgId, setOrgId] = useState("");
   const [tab, setTab] = useState<Kind>("accountant");
   const [query, setQuery] = useState("");
   const [accessFilter, setAccessFilter] = useState<"all" | Access>("all");
@@ -184,9 +187,44 @@ export default function AdminAccessControlPage() {
       try {
         const session = (await getSession()) as SessionWithIdToken | null;
         if (!session) return;
-        const res = await fetch("/api/users/me/invited", {
-          headers: { Authorization: `Bearer ${session.getIdToken().getJwtToken()}` },
-        });
+        const headers = { Authorization: `Bearer ${session.getIdToken().getJwtToken()}` };
+        // Real members with sign-in times: GET /api/orgs/{orgId}/users.
+        const meRes = await fetch("/api/users/me", { headers });
+        const me = meRes.ok ? ((await meRes.json()) as { orgId?: string }) : null;
+        if (me?.orgId) {
+          const usersRes = await fetch(`/api/orgs/${encodeURIComponent(me.orgId)}/users`, { headers });
+          if (usersRes.ok) {
+            const data = (await usersRes.json()) as { items?: OrgUser[] };
+            const members = (data.items ?? []).filter((user) => user.role === "accountant" || user.role === "client");
+            if (cancelled) return;
+            setOrgId(me.orgId);
+            setPeople((current) => {
+              const known = new Set(members.map((user) => user.email.toLowerCase()));
+              const real: Person[] = members.map((user) => ({
+                id: user.id,
+                kind: user.role as Kind,
+                name: user.full_name || user.email,
+                email: user.email,
+                link:
+                  user.role === "accountant"
+                    ? user.clients_count
+                      ? `${user.clients_count} client${user.clients_count === 1 ? "" : "s"}`
+                      : "No clients yet"
+                    : user.assigned_accountant_name || "Unassigned",
+                access: user.status === "disabled" ? "Access removed" : user.status === "invited" ? "Invited" : "Has access",
+                lastIn: user.last_sign_in_at ? new Date(user.last_sign_in_at) : null,
+                // Sign-outs aren't recorded.
+                lastOut: null,
+                signIns: user.sign_in_count ?? 0,
+                sample: false,
+              }));
+              return [...real, ...current.filter((person) => person.sample && !known.has(person.email.toLowerCase()))];
+            });
+            return;
+          }
+        }
+        // Fallback while the users endpoint isn't deployed.
+        const res = await fetch("/api/users/me/invited", { headers });
         if (!res.ok) return;
         const data = (await res.json()) as { users?: InvitedUser[] };
         const users = (data.users ?? []).filter((user) => ["accountant", "client"].includes(user.role.toLowerCase()));
@@ -256,6 +294,22 @@ export default function AdminAccessControlPage() {
     setPeople((list) => list.map((item) => (item.id === person.id ? { ...item, access } : item)));
   }
 
+  /** Disable / reactivate a real member (PATCH /api/orgs/{orgId}/users/{userId}). */
+  async function saveAccess(person: Person, status: "active" | "disabled") {
+    if (person.sample || !orgId) return;
+    const session = (await getSession()) as SessionWithIdToken | null;
+    if (!session) throw new Error("Your session has expired. Please sign in again.");
+    const res = await fetch(`/api/orgs/${encodeURIComponent(orgId)}/users/${encodeURIComponent(person.id)}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${session.getIdToken().getJwtToken()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ status, reason }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      throw new Error(body.message || body.error || "That didn't work. Please try again.");
+    }
+  }
+
   async function confirm() {
     if (!dialog) return;
     const { type, person } = dialog;
@@ -268,12 +322,15 @@ export default function AdminAccessControlPage() {
         }
         toast(`Password reset email sent to ${person.email}`);
       } else if (type === "remove") {
+        await saveAccess(person, "disabled");
         setAccess(person, "Access removed");
         toast(`${person.name}'s access removed`);
       } else if (type === "cancel") {
+        await saveAccess(person, "disabled");
         setAccess(person, "Access removed");
         toast(`Invite for ${person.name} cancelled`);
       } else {
+        await saveAccess(person, "active");
         setAccess(person, "Has access");
         toast(`${person.name}'s access restored`);
       }

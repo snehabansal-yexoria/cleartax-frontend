@@ -7,13 +7,13 @@ import { DateRangeFilter, isoDay, useDateRange } from "../../_console/components
 import { ExportMenu } from "../../_console/components/ExportMenu";
 import { Badge, BarList, Card, EmptyState, FilterBar, Kpi, KpiGrid, PageHeader, SearchField, SelectField } from "../../_console/components/ui";
 import { formatDate, formatNumber } from "../../_console/lib/format";
-import { ACCOUNTANTS, TX_SOURCES, exactMoney, money, reconciledByAccountant, reportData, type ReportTransaction, type TxSource } from "../_lib/reportData";
+import { TX_SOURCES, exactMoney, money, useReportData, useTransactionsSummary, type ReportTransaction, type TxSource } from "../_lib/reportData";
+import ReportStatus from "../_components/ReportStatus";
 
-const SOURCE_TONE: Record<TxSource, "blue" | "purple" | "gray"> = { Bank: "blue", Reconciliation: "purple", Manual: "gray" };
+const SOURCE_TONE: Record<TxSource, "blue" | "purple" | "gray" | "teal"> = { Document: "blue", Reconciliation: "purple", Journal: "teal", Manual: "gray" };
 const STATEMENTS_COLOR = "#0f7b6c";
 
 export default function TransactionsReportPage() {
-  const { transactions } = reportData();
   const range = useDateRange("fy");
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | "Income" | "Expense">("all");
@@ -23,6 +23,14 @@ export default function TransactionsReportPage() {
 
   const from = isoDay(range.range.from);
   const to = isoDay(range.range.to);
+  const report = useReportData({ from, to }, { transactions: true });
+  const { transactions, accountants, error } = report;
+  const summary = useTransactionsSummary({ from, to });
+  const isLoading = report.isLoading;
+  const reload = () => {
+    report.reload();
+    summary.reload();
+  };
   const inRange = useMemo(() => transactions.filter((t) => t.date >= from && t.date <= to), [transactions, from, to]);
 
   const reviewed = inRange.filter((t) => t.reviewed);
@@ -40,7 +48,7 @@ export default function TransactionsReportPage() {
     return [...totals.entries()].sort((a, b) => b[1].amount - a[1].amount);
   }, [reviewed]);
 
-  const reconciled = useMemo(() => reconciledByAccountant(range.range.days), [range.range.days]);
+  const reconciled = summary.data?.reconciled ?? [];
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -84,19 +92,21 @@ export default function TransactionsReportPage() {
         }
       />
 
+      <ReportStatus error={error} onRetry={reload} />
+
       <FilterBar>
         <DateRangeFilter state={range} label="Period" idPrefix="tx" />
       </FilterBar>
 
       <KpiGrid>
-        <Kpi label="Total transactions" value={formatNumber(inRange.length)} hint={range.range.label} />
-        <Kpi label="Reviewed" tone="good" value={formatNumber(reviewed.length)} hint={`${inRange.length ? Math.round((reviewed.length / inRange.length) * 100) : 0}% of total`} />
-        <Kpi label="To be reviewed" tone={toReview ? "warn" : undefined} value={formatNumber(toReview)} hint="waiting for the accountant" />
+        <Kpi loading={isLoading} label="Total transactions" value={formatNumber(inRange.length)} hint={range.range.label} />
+        <Kpi loading={isLoading} label="Reviewed" tone="good" value={formatNumber(reviewed.length)} hint={`${inRange.length ? Math.round((reviewed.length / inRange.length) * 100) : 0}% of total`} />
+        <Kpi loading={isLoading} label="To be reviewed" tone={toReview ? "warn" : undefined} value={formatNumber(toReview)} hint="waiting for the accountant" />
       </KpiGrid>
 
       <div className="cpc-grid-2">
         <Card title="Category breakdown" meta="Reviewed transactions only">
-          <BarList
+          <BarList loading={isLoading}
             labelWidth="10em"
             limit={6}
             emptyText="No reviewed transactions in this period."
@@ -115,12 +125,12 @@ export default function TransactionsReportPage() {
         </Card>
 
         <Card title="Bank statements reconciled" meta={`By accountant · highest first · ${range.range.label}`}>
-          <BarList
+          <BarList loading={isLoading}
             labelWidth="9em"
             color={STATEMENTS_COLOR}
             limit={6}
             rows={reconciled.map((row) => ({
-              key: row.name,
+              key: row.id || row.name,
               label: row.name,
               value: row.statements,
               display: (
@@ -167,9 +177,10 @@ export default function TransactionsReportPage() {
                 { value: "to-review", label: "To be reviewed" },
               ]}
             />
-            <SelectField id="tx-acc" label="Added by" value={accountant} onChange={setAccountant} options={[{ value: "all", label: "All accountants" }, ...ACCOUNTANTS.map((value) => ({ value, label: value }))]} />
+            <SelectField id="tx-acc" label="Added by" value={accountant} onChange={setAccountant} options={[{ value: "all", label: "All accountants" }, ...accountants.map((value) => ({ value, label: value }))]} />
           </FilterBar>
         <DataTable<ReportTransaction>
+          loading={isLoading}
           caption="Recent transactions"
           rows={visible}
           rowKey={(t) => t.id}

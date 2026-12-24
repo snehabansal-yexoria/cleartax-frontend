@@ -20,7 +20,16 @@ import {
 import { DataTable } from "../../../../../_console/components/DataTable";
 import { apiPost } from "../../../../../_console/lib/api";
 import { exportRows, type ExportFormat } from "../../../../../_console/lib/export";
-import { formatDate } from "../../../../../_console/lib/format";
+import { formatDate, formatDateTime } from "../../../../../_console/lib/format";
+import {
+  ROLE_TO_API,
+  accountLabel,
+  refreshOrgUsers,
+  resendInvite,
+  roleLabel,
+  updateOrgUser,
+  useOrgUsers,
+} from "../../../../../_console/lib/orgAdminApi";
 import { isSampleId } from "../../../../../_console/lib/sampleData";
 import { isPendingStatus } from "../../../../../_console/lib/superAdminData";
 import { invalidateResource } from "../../../../../_console/lib/useResource";
@@ -65,10 +74,28 @@ export default function WorkspaceUsersPage() {
     toastTimer.current = window.setTimeout(() => setToast(""), 4000);
   }
 
-  // Real admins of this organisation, then sample people (until a users-by-organisation API exists).
+  const realUsers = useOrgUsers(org && !isSampleId(org.id) ? org.id : null);
+
+  // Real members of this organisation (GET /api/orgs/{orgId}/users), then sample
+  // people while SHOW_SAMPLE_DATA is on. Falls back to the invited-admin list
+  // if the users endpoint isn't deployed yet.
   const users = useMemo<WsUser[]>(() => {
     if (!org) return [];
-    const admins: WsUser[] = org.admins.map((admin) => ({
+    const real: WsUser[] | null = realUsers.data
+      ? realUsers.data.map((user) => ({
+          id: user.id,
+          name: user.full_name || user.email,
+          email: user.email,
+          role: roleLabel(user.role),
+          account: accountLabel(user.status),
+          lastSignIn: user.last_sign_in_at ? formatDateTime(user.last_sign_in_at) : "Never",
+          created: formatDate(user.created_at),
+          clients: user.clients_count ?? undefined,
+          reportsTo: user.reports_to ?? undefined,
+          sample: false,
+        }))
+      : null;
+    const admins: WsUser[] = real ?? org.admins.map((admin) => ({
       id: admin.id,
       name: admin.name || admin.email,
       email: admin.email,
@@ -81,7 +108,7 @@ export default function WorkspaceUsersPage() {
     const known = new Set(admins.map((user) => user.email.toLowerCase()));
     const people = [...admins, ...created, ...sampleUsers(org.email).filter((user) => !known.has(user.email.toLowerCase()))];
     return people.map((user) => ({ ...user, ...overrides[user.id] }));
-  }, [org, created, overrides]);
+  }, [org, created, overrides, realUsers.data]);
 
   const rms = users.filter((user) => user.role === "Relationship manager" && user.account !== "Disabled");
   const accountants = users.filter((user) => user.role === "Accountant" && user.account === "Active");
@@ -117,10 +144,11 @@ export default function WorkspaceUsersPage() {
     setError("");
     try {
       const fullName = `${form.first.trim()} ${form.last.trim()}`.trim();
-      // Only admins can be invited by a super admin today; other roles stay on this screen.
-      if (form.role === "Admin" && !isSampleId(org.id)) {
-        await apiPost("/api/invite-user", { email: form.email.trim(), role: "admin", organization_id: org.id, full_name: fullName });
+      // A super admin can invite any role into this organisation.
+      if (!isSampleId(org.id)) {
+        await apiPost("/api/invite-user", { email: form.email.trim(), role: ROLE_TO_API[form.role], organization_id: org.id, full_name: fullName });
         invalidateResource("super:admins");
+        refreshOrgUsers(org.id);
       } else {
         setCreated((list) => [
           ...list,
@@ -160,10 +188,52 @@ export default function WorkspaceUsersPage() {
     }
   }
 
-  function setAccount(user: WsUser, patch: Partial<WsUser>, message: string) {
+  async function setAccount(user: WsUser, patch: Partial<WsUser>, message: string) {
+    if (!user.sample && org) {
+      setBusy(true);
+      setError("");
+      try {
+        await updateOrgUser(org.id, user.id, {
+          status: patch.account === "Disabled" ? "disabled" : "active",
+          role: patch.role && patch.role !== user.role ? ROLE_TO_API[patch.role] : undefined,
+          reason: patch.account === "Disabled" ? reason : undefined,
+        });
+        refreshOrgUsers(org.id);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "The change couldn't be saved.");
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+    }
     setOverrides((all) => ({ ...all, [user.id]: { ...all[user.id], ...patch } }));
     say(message);
     close();
+  }
+
+  async function changeRole(user: WsUser, role: WsRole) {
+    if (role === user.role || !org) return;
+    if (!user.sample) {
+      try {
+        await updateOrgUser(org.id, user.id, { role: ROLE_TO_API[role] });
+        refreshOrgUsers(org.id);
+      } catch (cause) {
+        say(cause instanceof Error ? cause.message : "Role not changed");
+        return;
+      }
+    }
+    setOverrides((all) => ({ ...all, [user.id]: { ...all[user.id], role } }));
+    say(`${user.name} is now ${role}`);
+  }
+
+  async function resend(user: WsUser) {
+    if (!org) return;
+    try {
+      if (!user.sample) await resendInvite(org.id, user.id);
+      say(`Invite re-sent to ${user.email}`);
+    } catch (cause) {
+      say(cause instanceof Error ? cause.message : "Invite not re-sent");
+    }
   }
 
   function runExport() {
@@ -224,7 +294,25 @@ export default function WorkspaceUsersPage() {
           empty={<EmptyState title="No people match these filters" />}
           columns={[
             { id: "name", header: "Person", cell: (user) => <Person name={user.name} sub={user.email} />, sortValue: (user) => user.name },
-            { id: "role", header: "Role", cell: (user) => user.role, sortValue: (user) => user.role },
+            {
+              id: "role",
+              header: "Role",
+              cell: (user) => (
+                <select
+                  className="cpc-select"
+                  aria-label={`Role for ${user.name}`}
+                  value={user.role}
+                  disabled={user.account === "Disabled"}
+                  onChange={(event) => changeRole(user, event.target.value as WsRole)}
+                >
+                  {ROLE_OPTIONS.map((role) => (
+                    <option key={role}>{role}</option>
+                  ))}
+                </select>
+              ),
+              sortValue: (user) => user.role,
+            },
+            { id: "account", header: "Account", cell: (user) => <span className="cpc-small">{user.account}</span>, sortValue: (user) => user.account },
             { id: "last", header: "Last sign-in", cell: (user) => <span className="cpc-small">{user.lastSignIn}</span> },
             { id: "created", header: "Created", cell: (user) => <span className="cpc-small cpc-muted">{user.created}</span> },
             {
@@ -232,9 +320,15 @@ export default function WorkspaceUsersPage() {
               header: "",
               cell: (user) => (
                 <div className="cpc-actions" style={{ flexWrap: "nowrap", justifyContent: "flex-end" }}>
-                  <button type="button" className="cpc-btn cpc-btn-sm" disabled={user.account === "Invited"} onClick={() => open({ kind: "reset", user })}>
-                    Reset password
-                  </button>
+                  {user.account === "Invited" ? (
+                    <button type="button" className="cpc-btn cpc-btn-sm" onClick={() => resend(user)}>
+                      Resend invite
+                    </button>
+                  ) : (
+                    <button type="button" className="cpc-btn cpc-btn-sm" onClick={() => open({ kind: "reset", user })}>
+                      Reset password
+                    </button>
+                  )}
                   {user.account === "Disabled" ? (
                     <button type="button" className="cpc-btn cpc-btn-sm" onClick={() => open({ kind: "reactivate", user })}>
                       Reactivate
@@ -360,6 +454,7 @@ export default function WorkspaceUsersPage() {
               />
             ) : null}
             <SelectField id="ds-r" label="Reason (saved to the audit log)" value={reason} onChange={setReason} options={REASONS.map((value) => ({ value, label: value }))} />
+            {error ? <p className="cpc-small" style={{ color: "var(--cpc-red)" }}>{error}</p> : null}
           </>
         ) : null}
       </Dialog>
@@ -393,6 +488,7 @@ export default function WorkspaceUsersPage() {
             <label className="cpc-check">
               <input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} /> Email {firstName(d.user)} that they can sign in again
             </label>
+            {error ? <p className="cpc-small" style={{ color: "var(--cpc-red)" }}>{error}</p> : null}
           </>
         ) : null}
       </Dialog>

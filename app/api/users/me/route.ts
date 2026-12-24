@@ -7,6 +7,7 @@ import {
 } from "@/src/lib/userDirectory";
 import { verifyToken } from "@/src/lib/verifyToken";
 import { pool } from "@/src/lib/db";
+import { findCognitoUsername } from "@/src/lib/cognitoAdmin";
 import {
   CognitoIdentityProviderClient,
   AdminUpdateUserAttributesCommand,
@@ -202,7 +203,10 @@ export async function PATCH(req: Request) {
           await cognitoClient.send(
             new AdminUpdateUserAttributesCommand({
               UserPoolId: cognitoUserPoolId,
-              Username: decoded.email,
+              // Invitees get random Cognito usernames; resolve by email.
+              Username:
+                (await findCognitoUsername(decoded.email || "").catch(() => null)) ||
+                decoded.email,
               UserAttributes: [
                 { Name: "phone_number", Value: sanitizedPhone },
               ],

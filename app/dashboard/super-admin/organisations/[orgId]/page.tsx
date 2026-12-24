@@ -6,6 +6,8 @@ import Link from "next/link";
 import { workspacePath } from "../../../_console/components/Workspace";
 import { lastChange, orgLists, type OrgList } from "../../../_console/lib/workspaceData";
 import { ChangeAdminDialog } from "../../../_console/components/ChangeAdminDialog";
+import { EditOrganisationDialog, MONTHS, setOrganisationActive } from "../../../_console/components/EditOrganisationDialog";
+import { useAllAdminChanges } from "../../../_console/lib/orgAdminApi";
 import { DataTable } from "../../../_console/components/DataTable";
 import { ExportMenu } from "../../../_console/components/ExportMenu";
 import {
@@ -22,13 +24,13 @@ import {
   Legend,
   Notice,
   PageHeader,
-  PendingAction,
   Person,
   Presets,
   Skeleton,
 } from "../../../_console/components/ui";
 import { formatCompactMoney, formatDate, formatDateTime, formatNumber, initials } from "../../../_console/lib/format";
-import { adminAuth, changeReason, lastTwelveMonths, orgMetrics, orgPeople, type SampleRm } from "../../../_console/lib/sampleData";
+import { adminAuth, changeReason, lastTwelveMonths, type SampleRm } from "../../../_console/lib/sampleData";
+import { metricsFor, peopleFor, useOrgMetrics, useOrgPeople } from "../../../_console/lib/metricsData";
 import {
   currentAdmin,
   joinOrganisations,
@@ -63,13 +65,19 @@ export default function SuperAdminOrganisationDetailPage() {
   const orgs = useOrganisations();
   const admins = useAdmins();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState("");
+  const adminChangeLog = useAllAdminChanges();
   const [periodId, setPeriodId] = useState<PeriodId>("last-12");
 
   const row = useMemo(() => joinOrganisations(orgs.data, admins.data).find((item) => item.id === orgId), [orgs.data, admins.data, orgId]);
   const loading = orgs.isLoading || admins.isLoading;
   const admin = useMemo(() => (row ? currentAdmin(row) : null), [row]);
-  const metrics = row ? orgMetrics(row.id) : null;
-  const people = useMemo(() => (row ? orgPeople(row.id) : []), [row]);
+  const realMetrics = useOrgMetrics(row && !row.id.startsWith("sample-") ? row.id : null);
+  const realPeople = useOrgPeople(row && !row.id.startsWith("sample-") ? row.id : null);
+  const metrics = row ? metricsFor(row.id, realMetrics.data) : null;
+  const people = useMemo(() => (row ? peopleFor(row.id, realPeople.data) : []), [row, realPeople.data]);
   const auth = admin ? adminAuth(admin) : null;
   const lists = useMemo(() => (row ? orgLists(row.id, admin?.name || admin?.email) : []), [row, admin]);
   const months = useMemo(() => lastTwelveMonths(), []);
@@ -129,7 +137,32 @@ export default function SuperAdminOrganisationDetailPage() {
             <button type="button" className="cpc-btn" onClick={() => setDialogOpen(true)} disabled={!row}>
               {admin ? "Change admin" : "Invite admin"}
             </button>
-            <PendingAction reason="Editing an organisation needs an organisation update endpoint">Edit details</PendingAction>
+            <button type="button" className="cpc-btn" onClick={() => setEditOpen(true)} disabled={!row}>
+              Edit details
+            </button>
+            <button
+              type="button"
+              className={row?.isActive === false ? "cpc-btn" : "cpc-btn cpc-btn-danger"}
+              disabled={!row || statusBusy}
+              onClick={async () => {
+                if (!row) return;
+                const reactivate = row.isActive === false;
+                const reason = window.prompt(reactivate ? `Reactivate ${row.name}? Reason (optional):` : `Suspend ${row.name}? Its users will lose access. Reason:`);
+                if (reason === null) return;
+                setStatusBusy(true);
+                setStatusError("");
+                try {
+                  await setOrganisationActive(row.id, reactivate, reason);
+                } catch (cause) {
+                  setStatusError(cause instanceof Error ? cause.message : "Couldn't change the status");
+                } finally {
+                  setStatusBusy(false);
+                }
+              }}
+            >
+              {row?.isActive === false ? "Reactivate" : "Suspend"}
+            </button>
+            {statusError ? <span role="alert" className="cpc-small" style={{ color: "#b42318" }}>{statusError}</span> : null}
             <ExportMenu
               label="Export summary"
               build={() => ({
@@ -228,7 +261,14 @@ export default function SuperAdminOrganisationDetailPage() {
             <EmptyState title="No admin yet">Invite someone to run this organisation.</EmptyState>
           )}
         </Card>
-        <Card title="Organisation details" actions={<PendingAction small reason="Needs an organisation update endpoint">Edit</PendingAction>}>
+        <Card
+          title="Organisation details"
+          actions={
+            <button type="button" className="cpc-btn cpc-btn-sm" onClick={() => setEditOpen(true)} disabled={!row}>
+              Edit
+            </button>
+          }
+        >
           {loading ? (
             <Skeleton height="6em" />
           ) : (
@@ -242,9 +282,15 @@ export default function SuperAdminOrganisationDetailPage() {
               <dt>Phone</dt>
               <dd>{row?.contactNumber || "—"}</dd>
               <dt>Time zone</dt>
-              <dd className={metrics && row?.state ? undefined : "cpc-muted"}>{metrics && row?.state ? TIME_ZONES[row.state] ?? "Australia/Sydney" : "—"}</dd>
+              <dd className={row?.timeZone || (metrics && row?.state) ? undefined : "cpc-muted"}>
+                {row?.timeZone || (metrics && row?.state ? TIME_ZONES[row.state] ?? "Australia/Sydney" : "—")}
+              </dd>
               <dt>FY starts</dt>
-              <dd>1 July</dd>
+              <dd>1 {MONTHS[(row?.fyStartMonth ?? 7) - 1] ?? "July"}</dd>
+              <dt>Storage limit</dt>
+              <dd className={row?.storageLimitGb != null ? undefined : "cpc-muted"}>{row?.storageLimitGb != null ? `${formatNumber(row.storageLimitGb)} GB` : "—"}</dd>
+              <dt>Trial ends</dt>
+              <dd className={row?.trialEndsAt ? undefined : "cpc-muted"}>{row?.trialEndsAt ? formatDate(row.trialEndsAt) : "—"}</dd>
             </dl>
           )}
         </Card>
@@ -386,11 +432,23 @@ export default function SuperAdminOrganisationDetailPage() {
             {
               id: "reason",
               header: "Reason",
-              cell: (a) => <span className="cpc-muted">{a.isCurrent ? "—" : changeReason(a.id) ?? "—"}</span>,
+              cell: (a) => {
+                // A recorded change whose previous admin is this person carries the real reason.
+                const recorded = adminChangeLog.data?.find(
+                  (c) => c.org_id === orgId && (c.previous_admin_user_id === a.id || c.previous_admin_email?.toLowerCase() === a.email.toLowerCase()),
+                );
+                if (recorded) {
+                  const action = recorded.previous_admin_action === "deactivated" ? "deactivated" : recorded.previous_admin_action === "kept" ? "kept" : "";
+                  return <span className="cpc-muted">{[recorded.reason, action && `previous admin ${action}`].filter(Boolean).join(" · ") || "—"}</span>;
+                }
+                return <span className="cpc-muted">{a.isCurrent ? "—" : changeReason(a.id) ?? "—"}</span>;
+              },
             },
           ]}
         />
       </Card>
+
+      <EditOrganisationDialog open={editOpen} onClose={() => setEditOpen(false)} organisation={row ?? null} />
 
       <ChangeAdminDialog
         open={dialogOpen}

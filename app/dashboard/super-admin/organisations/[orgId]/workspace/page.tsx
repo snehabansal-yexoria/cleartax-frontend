@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useWorkspaceOrg, workspacePath } from "../../../../_console/components/Workspace";
 import { ApiPending, BackLink, Card, Kpi, KpiGrid, Notice, PageHeader, Skeleton } from "../../../../_console/components/ui";
 import { formatCompactMoney, formatNumber } from "../../../../_console/lib/format";
-import { orgMetrics } from "../../../../_console/lib/sampleData";
+import { metricsFor, useOrgMetrics } from "../../../../_console/lib/metricsData";
 import { currentAdmin } from "../../../../_console/lib/superAdminData";
 
 const TOTALS = "Needs organisation totals API";
 
 export default function OrganisationWorkspacePage() {
   const { orgId, org, loading } = useWorkspaceOrg();
+  const realMetrics = useOrgMetrics(orgId && !orgId.startsWith("sample-") ? orgId : null);
 
   if (!loading && !org) {
     return (
@@ -21,7 +22,7 @@ export default function OrganisationWorkspacePage() {
     );
   }
 
-  const metrics = org ? orgMetrics(org.id) : null;
+  const metrics = org ? metricsFor(org.id, realMetrics.data) : null;
   const admin = org ? currentAdmin(org) : null;
   const place = [org?.city, org?.state].filter(Boolean).join(" ");
   const value = (n: number | undefined, money = false) => (metrics ? (money ? formatCompactMoney(n) : formatNumber(n)) : "—");

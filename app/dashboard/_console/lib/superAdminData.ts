@@ -36,6 +36,7 @@ export type CurrentUser = {
   orgId: string;
   orgName: string;
   status: string;
+  phoneNumber?: string;
 };
 
 export function isPendingStatus(status: string) {
@@ -62,7 +63,7 @@ async function withSamples<T>(load: () => Promise<T[]>, samples: () => T[], key:
 
 async function loadOrganisations() {
   return withSamples(async () => {
-    const data = await apiGet<{ organizations: Organisation[] }>("/api/organizations/list");
+    const data = await apiGet<{ organizations: Organisation[] }>("/api/organizations/list?include_inactive=true");
     return data.organizations ?? [];
   }, sampleOrganisations, (org) => org.name);
 }

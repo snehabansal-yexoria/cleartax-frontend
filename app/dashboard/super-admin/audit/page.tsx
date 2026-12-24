@@ -3,7 +3,9 @@
 import { useMemo, useState } from "react";
 import { DataTable } from "../../_console/components/DataTable";
 import { Badge, Card, EmptyState, Field, FilterBar, PageHeader, Presets, SearchField, SelectField } from "../../_console/components/ui";
-import { SAMPLE_AUDIT, type AuditEvent, type AuditKind } from "../../_console/lib/workspaceData";
+import { daysAgoIso, toAuditEvent, useAuditFeed } from "../../_console/lib/auditFeed";
+import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
+import { SAMPLE_AUDIT as SAMPLE_ROWS, type AuditEvent, type AuditKind } from "../../_console/lib/workspaceData";
 
 type Range = "today" | "7d" | "30d" | "fy" | "custom";
 
@@ -43,8 +45,18 @@ export default function SuperAdminAuditPage() {
   const [to, setTo] = useState(() => isoDay(new Date()));
   const [role, setRole] = useState("all");
 
-  const orgs = useMemo(() => [...new Set(SAMPLE_AUDIT.map((event) => event.org))].sort(), []);
-  const roles = useMemo(() => [...new Set(SAMPLE_AUDIT.map((event) => event.role).filter((value) => value !== "—"))].sort(), []);
+  // Load back to the earliest day the filters can reach (FY / custom: 400 days).
+  const feedFrom = useMemo(() => {
+    if (range === "custom") return from ? new Date(`${from}T00:00:00`).toISOString().replace(/\.\d{3}Z$/, "Z") : daysAgoIso(400);
+    return daysAgoIso(MAX_DAYS[range]);
+  }, [range, from]);
+  const feed = useAuditFeed(feedFrom);
+  const realRows = useMemo(() => (feed.data ?? []).map((item) => toAuditEvent(item, today)), [feed.data, today]);
+  const useSample = SHOW_SAMPLE_DATA && !feed.isLoading && (Boolean(feed.error) || realRows.length === 0);
+  const SAMPLE_AUDIT = useSample ? SAMPLE_ROWS : realRows;
+
+  const orgs = useMemo(() => [...new Set(SAMPLE_AUDIT.map((event) => event.org))].sort(), [SAMPLE_AUDIT]);
+  const roles = useMemo(() => [...new Set(SAMPLE_AUDIT.map((event) => event.role).filter((value) => value !== "—"))].sort(), [SAMPLE_AUDIT]);
 
   const inRange = SAMPLE_AUDIT.filter((event) => {
     if (range !== "custom") return event.daysAgo <= MAX_DAYS[range];
@@ -100,7 +112,7 @@ export default function SuperAdminAuditPage() {
           rowKey={(event) => event.id}
           pageSize={20}
           footer={`${visible.length} events · logs kept for 7 years`}
-          empty={<EmptyState title="No events match these filters" />}
+          empty={<EmptyState title={feed.isLoading ? "Loading events…" : feed.error ? feed.error.message : "No events match these filters"} />}
           columns={[
             { id: "when", header: "When", cell: (event) => <span className="cpc-small cpc-num">{whenLabel(event)}</span>, sortValue: (event) => -event.daysAgo * 10000 + Number(event.time.replace(":", "")) },
             { id: "kind", header: "Kind", cell: (event) => <Badge tone={KIND_TONE[event.kind]}>{event.kind}</Badge>, sortValue: (event) => event.kind },

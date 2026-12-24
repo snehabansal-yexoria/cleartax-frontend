@@ -19,7 +19,15 @@ import {
   SelectField,
 } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
-import { ACCOUNTANTS, ENTITY_TYPES, money, reportData } from "../_lib/reportData";
+import { ENTITY_TYPES, money, useAccountants, useOrgResource } from "../_lib/reportData";
+import ReportStatus from "../_components/ReportStatus";
+
+type PortfolioResponse = {
+  totals: { revenue: number; expenses: number; net: number; portfolioValue: number; clients: number; properties: number; entities: number };
+  monthly: { month: string; income: number; expense: number }[];
+  categories: { category: string; kind: "Income" | "Expense"; amount: number; count: number }[];
+  clients: (ClientRow & { email: string; accountantId: string; net: number })[];
+};
 
 type ClientRow = {
   id: string;
@@ -36,7 +44,6 @@ const INCOME = "#039855";
 const EXPENSE = "#d92d20";
 
 export default function PortfolioReportPage() {
-  const { clients, properties, entities, transactions } = reportData();
   const range = useDateRange("fy");
   const [query, setQuery] = useState("");
   const [accountant, setAccountant] = useState("all");
@@ -44,11 +51,20 @@ export default function PortfolioReportPage() {
 
   const from = isoDay(range.range.from);
   const to = isoDay(range.range.to);
-  const inRange = transactions.filter((t) => t.date >= from && t.date <= to && t.reviewed);
+  const report = useOrgResource<PortfolioResponse>(`/reports/portfolio?from=${from}&to=${to}`);
+  const roster = useAccountants();
+  const accountants = [...new Set([...roster.accountants.map((a) => a.name), ...(report.data?.clients ?? []).map((c) => c.accountant).filter(Boolean)])].sort();
+  const isLoading = report.isLoading;
+  const error = report.error ?? roster.error;
+  const reload = () => {
+    report.reload();
+    roster.reload();
+  };
 
-  const revenue = inRange.filter((t) => t.kind === "Income").reduce((sum, t) => sum + t.amount, 0);
-  const expenses = inRange.filter((t) => t.kind === "Expense").reduce((sum, t) => sum + t.amount, 0);
-  const portfolioValue = properties.reduce((sum, p) => sum + p.value, 0);
+  const revenue = report.data?.totals.revenue ?? 0;
+  const expenses = report.data?.totals.expenses ?? 0;
+  const portfolioValue = report.data?.totals.portfolioValue ?? 0;
+  const propertyCount = report.data?.totals.properties ?? 0;
 
   // Income and expenses month by month across the selected period.
   const months = (() => {
@@ -66,34 +82,15 @@ export default function PortfolioReportPage() {
     }
     return list;
   })();
-  const monthly = months.map((m) => {
-    const list = inRange.filter((t) => t.date.startsWith(m.key));
-    return {
-      income: list.filter((t) => t.kind === "Income").reduce((sum, t) => sum + t.amount, 0),
-      expense: list.filter((t) => t.kind === "Expense").reduce((sum, t) => sum + t.amount, 0),
-    };
-  });
+  const byMonth = new Map((report.data?.monthly ?? []).map((m) => [m.month, m]));
+  const monthly = months.map((m) => ({ income: byMonth.get(m.key)?.income ?? 0, expense: byMonth.get(m.key)?.expense ?? 0 }));
 
-  const expenseCategories = (() => {
-    const totals = new Map<string, number>();
-    for (const t of inRange) if (t.kind === "Expense") totals.set(t.category, (totals.get(t.category) ?? 0) + t.amount);
-    return [...totals.entries()].sort((a, b) => b[1] - a[1]);
-  })();
+  const expenseCategories: [string, number][] = (report.data?.categories ?? [])
+    .filter((c) => c.kind === "Expense")
+    .map((c) => [c.category, c.amount] as [string, number])
+    .sort((x, y) => y[1] - x[1]);
 
-  const rows: ClientRow[] = clients.map((c) => {
-    const own = properties.filter((p) => p.clientId === c.id);
-    const txns = inRange.filter((t) => t.clientId === c.id);
-    return {
-      id: c.id,
-      name: c.name,
-      accountant: c.accountant,
-      entityTypes: [...new Set(entities.filter((e) => e.clientId === c.id).map((e) => e.type))],
-      properties: own.length,
-      value: own.reduce((sum, p) => sum + p.value, 0),
-      revenue: txns.filter((t) => t.kind === "Income").reduce((sum, t) => sum + t.amount, 0),
-      expenses: txns.filter((t) => t.kind === "Expense").reduce((sum, t) => sum + t.amount, 0),
-    };
-  });
+  const rows: ClientRow[] = report.data?.clients ?? [];
 
   const visible = (() => {
     const needle = query.trim().toLowerCase();
@@ -131,15 +128,17 @@ export default function PortfolioReportPage() {
         }
       />
 
+      <ReportStatus error={error} onRetry={reload} />
+
       <FilterBar>
         <DateRangeFilter state={range} label="Period" idPrefix="pf" />
       </FilterBar>
 
       <KpiGrid>
-        <Kpi label="Total portfolio value" value={money(portfolioValue)} hint={`${formatNumber(properties.length)} properties`} />
-        <Kpi label="Revenue" value={money(revenue)} hint="Rental and other income" />
-        <Kpi label="Expenses" value={money(expenses)} hint="All categories" />
-        <Kpi label="Net profit" tone={revenue - expenses >= 0 ? "good" : "bad"} value={money(revenue - expenses)} hint={range.range.label} />
+        <Kpi loading={isLoading} label="Total portfolio value" value={money(portfolioValue)} hint={`${formatNumber(propertyCount)} properties`} />
+        <Kpi loading={isLoading} label="Revenue" value={money(revenue)} hint="Rental and other income" />
+        <Kpi loading={isLoading} label="Expenses" value={money(expenses)} hint="All categories" />
+        <Kpi loading={isLoading} label="Net profit" tone={revenue - expenses >= 0 ? "good" : "bad"} value={money(revenue - expenses)} hint={range.range.label} />
       </KpiGrid>
 
       <div className="cpc-grid-2">
@@ -155,7 +154,7 @@ export default function PortfolioReportPage() {
             />
           }
         >
-          <ColumnChart
+          <ColumnChart loading={isLoading}
             labels={months.map((m) => m.label)}
             series={[
               { name: "Revenue", color: INCOME, values: monthly.map((m) => m.income) },
@@ -165,7 +164,7 @@ export default function PortfolioReportPage() {
         </Card>
 
         <Card title="Expense breakdown" meta={`Total ${money(expenses)}`}>
-          <BarList
+          <BarList loading={isLoading}
             labelWidth="9em"
             color={EXPENSE}
             limit={6}
@@ -183,7 +182,7 @@ export default function PortfolioReportPage() {
               label="Accountant"
               value={accountant}
               onChange={setAccountant}
-              options={[{ value: "all", label: "All accountants" }, ...ACCOUNTANTS.map((value) => ({ value, label: value }))]}
+              options={[{ value: "all", label: "All accountants" }, ...accountants.map((value) => ({ value, label: value }))]}
             />
             <SelectField
               id="pf-type"
@@ -194,6 +193,7 @@ export default function PortfolioReportPage() {
             />
           </FilterBar>
         <DataTable<ClientRow>
+          loading={isLoading}
           caption="Clients by portfolio value"
           rows={visible}
           rowKey={(row) => row.id}

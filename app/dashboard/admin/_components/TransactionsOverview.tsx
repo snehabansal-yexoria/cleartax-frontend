@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { apiGet } from "../../_console/lib/api";
+import { errorText, money as exactMoney, useAccountants, useOrgId } from "../_lib/reportData";
 
 /**
  * Transactions overview for the admin dashboard: every transaction in the firm,
  * cut by type (income, expense, contra, journal), by time and by GST.
  *
  * Loads only the selected period: "Today" on first paint, and the period is
- * fetched again only when the admin changes a filter. Until the reporting API
- * exists, figures come from a seeded sample generator below.
+ * fetched again only when the admin changes a filter. Counts transactions
+ * ENTERED in the period (created time, Sydney), from the orgreports summary.
  */
 
 type TxType = "income" | "expense" | "contra" | "journal";
@@ -50,12 +52,6 @@ const PERIODS: { id: PeriodId; label: string }[] = [
   { id: "custom", label: "Custom" },
 ];
 
-const ACCOUNTANTS = [
-  "Akash Sharma",
-  "Satnam Singh",
-  "Priya Rajan",
-  "Michael Chen",
-];
 
 type Bucket = { label: string; counts: Record<TxType, number> };
 type Summary = {
@@ -79,45 +75,13 @@ const zeroCounts = (): Record<TxType, number> => ({
   journal: 0,
 });
 
-/* ---------------- sample data (replace with the reporting API) ---------------- */
+/* ---------------- data: GET /api/orgs/{orgId}/reports/transactions/summary ---------------- */
 
-function rand(seed: number) {
-  const x = Math.sin(seed * 9301 + 49297) * 233280;
-  return x - Math.floor(x);
-}
-
-/** One day of sample activity for one accountant. */
-function sampleDay(date: Date, accountantIndex: number) {
-  const day = Math.floor(date.getTime() / 86_400_000);
-  const weekend = date.getDay() === 0 || date.getDay() === 6;
-  const scale = (weekend ? 0.25 : 1) * [1.35, 1, 0.8, 0.45][accountantIndex];
-  const seed = day * 7 + accountantIndex;
-  const counts: Record<TxType, number> = {
-    income: Math.round((5 + rand(seed) * 6) * scale),
-    expense: Math.round((7 + rand(seed + 1) * 8) * scale),
-    contra: Math.round((1 + rand(seed + 2) * 3) * scale),
-    journal: Math.round(rand(seed + 3) * 2.4 * scale),
-  };
-  const avg: Record<TxType, number> = {
-    income: 2400,
-    expense: 640,
-    contra: 5200,
-    journal: 900,
-  };
-  const amount = (type: TxType) =>
-    Math.round(
-      counts[type] * avg[type] * (0.7 + rand(seed + 4 + type.length) * 0.6),
-    );
-  return {
-    counts,
-    amounts: {
-      income: amount("income"),
-      expense: amount("expense"),
-      contra: amount("contra"),
-      journal: amount("journal"),
-    },
-  };
-}
+type SummaryResponse = {
+  bucketUnit: Summary["bucketUnit"];
+  points: { bucket: string; type: TxType; count: number }[];
+  byType: Summary["byType"];
+};
 
 function startOfDay(date: Date) {
   const copy = new Date(date);
@@ -150,97 +114,56 @@ function resolvePeriod(id: PeriodId, from: string, to: string, now: Date) {
   return { start, end: today, label: `Last ${months} months` };
 }
 
-/** Stand-in for GET /api/admin/transactions/summary?from&to&accountant&type */
 async function fetchSummary(params: {
+  orgId: string;
   start: Date;
   end: Date;
   label: string;
   accountant: string;
-  now: Date;
 }): Promise<Summary> {
-  await new Promise((resolve) => setTimeout(resolve, 350));
-  const { start, end, accountant, now } = params;
-  const people =
-    accountant === "all" ? [0, 1, 2, 3] : [ACCOUNTANTS.indexOf(accountant)];
-  const days = Math.max(
-    1,
-    Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1,
+  const { orgId, start, end, accountant } = params;
+  const qs = new URLSearchParams({ from: isoDay(start), to: isoDay(end) });
+  if (accountant !== "all") qs.set("accountant", accountant);
+  const data = await apiGet<SummaryResponse>(
+    `/api/orgs/${encodeURIComponent(orgId)}/reports/transactions/summary?${qs}`,
   );
-  const bucketUnit: Summary["bucketUnit"] =
-    days === 1 ? "hour" : days <= 45 ? "day" : "month";
-  const byType = emptyTypeTotals();
   const buckets = new Map<string, Bucket>();
-
-  if (bucketUnit === "hour") {
-    for (let h = 8; h <= 18; h += 1)
-      buckets.set(String(h), {
-        label: h === 12 ? "12pm" : h > 12 ? `${h - 12}pm` : `${h}am`,
+  const unit = data.bucketUnit;
+  if (unit === "hour") {
+    // Working hours always show; activity outside them adds its own bar.
+    const hours = new Set<number>();
+    for (let h = 8; h <= 18; h += 1) hours.add(h);
+    for (const p of data.points) hours.add(Number(p.bucket));
+    for (const h of [...hours].sort((x, y) => x - y))
+      buckets.set(String(h).padStart(2, "0"), {
+        label: h === 0 ? "12am" : h === 12 ? "12pm" : h > 12 ? `${h - 12}pm` : `${h}am`,
         counts: zeroCounts(),
       });
-  }
-
-  for (let i = 0; i < days; i += 1) {
-    const date = new Date(start);
-    date.setDate(start.getDate() + i);
-    const isToday = startOfDay(date).getTime() === startOfDay(now).getTime();
-    // Today is only partly through: scale by the share of the working day gone.
-    const share = isToday
-      ? Math.min(1, Math.max(0.15, (now.getHours() - 8) / 10))
-      : 1;
-    for (const person of people) {
-      const { counts, amounts } = sampleDay(date, person);
-      for (const { id } of TYPES) {
-        const count = Math.round(counts[id] * share);
-        const amount = Math.round(amounts[id] * share);
-        byType[id].count += count;
-        byType[id].amount += amount;
-        if (id === "income" || id === "expense")
-          byType[id].gst += Math.round(amount / 11);
-
-        if (bucketUnit === "hour") {
-          // Spread the day's entries across the hours already passed.
-          const lastHour = isToday
-            ? Math.max(8, Math.min(18, now.getHours()))
-            : 18;
-          for (let n = 0; n < count; n += 1) {
-            const hour =
-              8 +
-              Math.floor(
-                rand(date.getTime() / 1e5 + n + person * 31 + id.length) *
-                  (lastHour - 7),
-              );
-            buckets.get(String(hour))!.counts[id] += 1;
-          }
-        } else {
-          const key =
-            bucketUnit === "day"
-              ? date.toDateString()
-              : `${date.getFullYear()}-${date.getMonth()}`;
-          if (!buckets.has(key)) {
-            buckets.set(key, {
-              label:
-                bucketUnit === "day"
-                  ? date.toLocaleDateString("en-AU", {
-                      day: "numeric",
-                      month: "short",
-                    })
-                  : date.toLocaleDateString("en-AU", {
-                      month: "short",
-                      year: "2-digit",
-                    }),
-              counts: zeroCounts(),
-            });
-          }
-          buckets.get(key)!.counts[id] += count;
-        }
-      }
+  } else {
+    const cursor = new Date(start);
+    if (unit === "month") cursor.setDate(1);
+    while (cursor <= end) {
+      const key = unit === "day" ? isoDay(cursor) : isoDay(cursor).slice(0, 7);
+      buckets.set(key, {
+        label:
+          unit === "day"
+            ? cursor.toLocaleDateString("en-AU", { day: "numeric", month: "short" })
+            : cursor.toLocaleDateString("en-AU", { month: "short", year: "2-digit" }),
+        counts: zeroCounts(),
+      });
+      if (unit === "day") cursor.setDate(cursor.getDate() + 1);
+      else cursor.setMonth(cursor.getMonth() + 1);
     }
+  }
+  for (const p of data.points) {
+    const bucket = buckets.get(p.bucket);
+    if (bucket && p.type in bucket.counts) bucket.counts[p.type] += p.count;
   }
   return {
     rangeLabel: params.label,
-    bucketUnit,
+    bucketUnit: unit,
     buckets: [...buckets.values()],
-    byType,
+    byType: { ...emptyTypeTotals(), ...data.byType },
   };
 }
 
@@ -254,12 +177,7 @@ function fmtDate(date: Date) {
   });
 }
 
-function money(value: number) {
-  if (Math.abs(value) >= 1_000_000)
-    return `$${(value / 1_000_000).toFixed(2)}M`;
-  if (Math.abs(value) >= 10_000) return `$${(value / 1000).toFixed(1)}K`;
-  return `$${value.toLocaleString("en-AU")}`;
-}
+const money = exactMoney;
 
 function isoDay(date: Date) {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -300,17 +218,26 @@ export default function TransactionsOverview() {
 
   // Fetch only what the filters ask for; Today first.
   const requestKey = `${range.start.getTime()}|${range.end.getTime()}|${accountant}`;
+  const { orgId, error: orgError } = useOrgId();
+  const { accountants } = useAccountants();
+  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
   useEffect(() => {
+    if (!orgId) return;
     let cancelled = false;
-    fetchSummary({ ...range, accountant, now }).then((data) => {
-      if (!cancelled) setLoaded({ key: requestKey, data });
-    });
+    fetchSummary({ ...range, orgId, accountant })
+      .then((data) => {
+        if (!cancelled) setLoaded({ key: requestKey, data });
+      })
+      .catch((error) => {
+        if (!cancelled) setFailed({ key: requestKey, message: errorText(error) });
+      });
     return () => {
       cancelled = true;
     };
-  }, [range, accountant, now, requestKey]);
-  const loading = loaded?.key !== requestKey;
-  const summary = loaded?.data ?? null;
+  }, [range, accountant, orgId, requestKey]);
+  const loadError = orgError ? errorText(orgError) : failed?.key === requestKey ? failed.message : null;
+  const loading = !loadError && loaded?.key !== requestKey;
+  const summary = loaded?.key === requestKey ? loaded.data : null;
 
   const shownTypes =
     typeFilter === "all" ? TYPES : TYPES.filter((t) => t.id === typeFilter);
@@ -350,7 +277,9 @@ export default function TransactionsOverview() {
           <h2>Transactions overview</h2>
           <p className="card-header-kicker">
             {range.label} ·{" "}
-            {loading
+            {loadError
+              ? `Couldn't load: ${loadError}`
+              : loading
               ? "loading…"
               : `${allCount.toLocaleString("en-AU")} transactions`}
           </p>
@@ -370,9 +299,9 @@ export default function TransactionsOverview() {
             style={selectStyle}
           >
             <option value="all">All accountants</option>
-            {ACCOUNTANTS.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            {accountants.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
               </option>
             ))}
           </select>

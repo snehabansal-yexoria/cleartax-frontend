@@ -22,10 +22,38 @@ export async function getIdToken(): Promise<string> {
   return session.getIdToken().getJwtToken();
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** "Users & roles" style label for the current page, sent as X-Client-Page. */
+export function currentPageLabel(): string {
+  if (typeof window === "undefined") return "";
+  const parts = window.location.pathname
+    .split("/")
+    .filter((p) => p && p !== "dashboard" && !/^[0-9a-f-]{8,}$/i.test(p) && !/^\d+$/.test(p));
+  const last = parts[parts.length - 1] || "Dashboard";
+  return last.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase()).slice(0, 120);
+}
+
+/**
+ * Action-timing headers: the click time (unix ms), the page, and an optional
+ * human action name. The BFF forwards them to the Go RequestTiming middleware.
+ */
+export function clientTimingHeaders(action?: string, clickedAt = Date.now()): Record<string, string> {
+  const headers: Record<string, string> = { "X-Client-Time": String(clickedAt) };
+  const page = currentPageLabel();
+  if (page) headers["X-Client-Page"] = page;
+  if (action) headers["X-Client-Action"] = action.slice(0, 120);
+  return headers;
+}
+
+type RequestOptions = RequestInit & { action?: string };
+
+async function request<T>(path: string, { action, ...init }: RequestOptions = {}): Promise<T> {
+  const clickedAt = Date.now();
   const token = await getIdToken();
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
+  for (const [name, value] of Object.entries(clientTimingHeaders(action, clickedAt))) {
+    if (!headers.has(name)) headers.set(name, value);
+  }
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -51,12 +79,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
-export function apiGet<T>(path: string) {
-  return request<T>(path);
+export function apiGet<T>(path: string, action?: string) {
+  return request<T>(path, { action });
 }
 
-export function apiPost<T>(path: string, body: unknown) {
-  return request<T>(path, { method: "POST", body: JSON.stringify(body) });
+export function apiPost<T>(path: string, body: unknown, action?: string) {
+  return request<T>(path, { method: "POST", body: JSON.stringify(body), action });
+}
+
+export function apiPatch<T>(path: string, body: unknown, action?: string) {
+  return request<T>(path, { method: "PATCH", body: JSON.stringify(body), action });
 }
 
 /** Run async work over a list with a fixed number of requests in flight. */

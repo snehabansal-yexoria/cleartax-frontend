@@ -11,7 +11,25 @@ type CoreApiRequestOptions = {
    * routes that proxy a slower Go handler (documents: 60s) pass a longer one.
    */
   timeoutMs?: number;
+  /** Extra upstream headers, e.g. clientTimingHeaders(req) or a service token. */
+  headers?: Record<string, string>;
 };
+
+/** Action-timing headers the browser sends (see _console/lib/api.ts). */
+export const CLIENT_TIMING_HEADERS = ["x-client-time", "x-client-action", "x-client-page"] as const;
+
+/**
+ * Copy X-Client-Time / -Action / -Page from the incoming BFF request so the Go
+ * RequestTiming middleware can time the user's click end to end.
+ */
+export function clientTimingHeaders(req: Request): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of CLIENT_TIMING_HEADERS) {
+    const value = req.headers.get(name);
+    if (value) out[name] = value.slice(0, 255);
+  }
+  return out;
+}
 
 /**
  * Longer than the longest common Go handler timeout (30s) so the backend's own
@@ -59,6 +77,12 @@ export type CoreOrganization = {
   maxUsersAllowed?: number | null;
   isActive?: boolean | null;
   createdAt?: string | null;
+  // Migration 0061 settings.
+  timeZone?: string;
+  fyStartMonth?: number | null;
+  storageLimitGb?: number | null;
+  trialEndsAt?: string | null;
+  logoKey?: string | null;
 };
 
 export type EntityType =
@@ -375,6 +399,11 @@ export function normalizeCoreOrganization(raw: RawRecord): CoreOrganization {
           ? raw.isActive
           : null,
     createdAt: toStringValue(raw.created_at || raw.createdAt) || null,
+    timeZone: toStringValue(raw.time_zone),
+    fyStartMonth: toNumberValue(raw.fy_start_month),
+    storageLimitGb: toNumberValue(raw.storage_limit_gb),
+    trialEndsAt: toStringValue(raw.trial_ends_at) || null,
+    logoKey: toStringValue(raw.logo_key) || null,
   };
 }
 
@@ -464,9 +493,10 @@ function toUpstreamFailure(
 
 export async function coreApiRequest<T = unknown>(
   path: string,
-  { method = "GET", token, body, timeoutMs }: CoreApiRequestOptions = {},
+  { method = "GET", token, body, timeoutMs, headers: extraHeaders }: CoreApiRequestOptions = {},
 ) {
   const headers: Record<string, string> = {
+    ...extraHeaders,
     Accept: "application/json",
   };
 
@@ -533,8 +563,14 @@ export async function coreApiRequest<T = unknown>(
   return payload as T;
 }
 
-export async function listCoreOrganizations(token: string) {
-  const payload = await coreApiRequest("/organisations", { token });
+export async function listCoreOrganizations(
+  token: string,
+  opts: { includeInactive?: boolean } = {},
+) {
+  const payload = await coreApiRequest(
+    opts.includeInactive ? "/organisations?include_inactive=true" : "/organisations",
+    { token },
+  );
   return getJsonArray(payload).map(normalizeCoreOrganization);
 }
 

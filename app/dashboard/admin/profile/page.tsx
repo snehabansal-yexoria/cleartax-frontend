@@ -5,11 +5,12 @@ import ConsoleScope from "../_components/ConsoleScope";
 import MfaSettings from "../../../components/MfaSettings";
 import { PersonalDetailsFields, splitName, useFormState } from "../../_console/components/ProfileForm";
 import { Avatar, Card, Notice, PageHeader, PendingAction, Skeleton } from "../../_console/components/ui";
+import { SaveProfileButton } from "../../_console/components/SaveProfileButton";
 import { useCurrentUser } from "../../_console/lib/superAdminData";
 
 export default function AdminProfilePage() {
   const me = useCurrentUser();
-  const initial = useMemo(() => (me.data ? { ...splitName(me.data.fullName), email: me.data.email, phone: "" } : undefined), [me.data]);
+  const initial = useMemo(() => (me.data ? { ...splitName(me.data.fullName), email: me.data.email, phone: me.data.phoneNumber ?? "" } : undefined), [me.data]);
   const form = useFormState(initial);
   const name = [form.values?.firstName, form.values?.lastName].filter(Boolean).join(" ") || me.data?.email || "Admin";
 
@@ -31,9 +32,7 @@ export default function AdminProfilePage() {
               <button type="button" className="cpc-btn" disabled={!form.dirty} onClick={form.reset}>
                 Discard
               </button>
-              <PendingAction variant="primary" reason="Saving needs a user update endpoint">
-                Save changes
-              </PendingAction>
+              <SaveProfileButton values={form.values} dirty={form.dirty} />
             </>
           }
         />

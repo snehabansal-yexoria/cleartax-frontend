@@ -159,7 +159,7 @@ export async function inviteUser(input: InviteInput) {
     const inviterRole = String(inviter?.role || "").toLowerCase();
 
     const allowedInvites: Record<string, string[]> = {
-      super_admin: ["admin"],
+      super_admin: ["admin", "accountant", "client", "regional_manager"],
       admin: ["accountant", "client", "regional_manager"],
       accountant: ["client"],
     };

@@ -9,7 +9,6 @@ import { ExportMenu } from "../../_console/components/ExportMenu";
 import { PlusIcon } from "../../_console/components/icons";
 import { workspacePath } from "../../_console/components/Workspace";
 import {
-  ApiPending,
   Card,
   EmptyState,
   Field,
@@ -23,7 +22,8 @@ import {
   SelectField,
 } from "../../_console/components/ui";
 import { formatCompactMoney, formatDate, formatNumber } from "../../_console/lib/format";
-import { SHOW_SAMPLE_DATA, orgMetrics, platformMetrics } from "../../_console/lib/sampleData";
+import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
+import { sumOrgMetrics, usePlatformMetricsLookup } from "../../_console/lib/metricsData";
 import {
   currentAdmin,
   joinOrganisations,
@@ -49,6 +49,7 @@ const TOTALS_REASON = "Needs per-organisation totals from the backend";
 export default function SuperAdminOrganisationsPage() {
   const params = useSearchParams();
   const orgs = useOrganisations();
+  const { metricsOf: orgMetrics } = usePlatformMetricsLookup();
   const admins = useAdmins();
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [state, setState] = useState(ALL);
@@ -80,13 +81,13 @@ export default function SuperAdminOrganisationsPage() {
       }
       return true;
     });
-  }, [rows, query, state, created, now, clientBand, equityBand]);
+  }, [rows, query, state, created, now, clientBand, equityBand, orgMetrics]);
 
   const visible = filtered;
   const loading = orgs.isLoading || admins.isLoading;
-  const totals = useMemo(() => platformMetrics(visible.map((row) => row.id)), [visible]);
+  const totals = useMemo(() => sumOrgMetrics(visible.map((row) => orgMetrics(row.id))), [visible, orgMetrics]);
   const across = `across ${formatNumber(visible.length)} organisations`;
-  const totalHint = totals ? across : <ApiPending>Needs platform totals API</ApiPending>;
+  const totalHint = across;
 
   return (
     <>

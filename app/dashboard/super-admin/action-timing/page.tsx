@@ -5,7 +5,8 @@ import { TimingLegend, actionColumns } from "../../_console/components/ActionTim
 import { DataTable } from "../../_console/components/DataTable";
 import { Card, EmptyState, Field, FilterBar, Kpi, KpiGrid, PageHeader, Presets, SearchField, SelectField } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
-import { ACTIONS, formatMs, speedOf, totalMs, type ActionLog } from "../../_console/lib/securityLogs";
+import { formatMs, speedOf, totalMs, type ActionLog } from "../../_console/lib/securityLogs";
+import { useActionTiming } from "../../_console/lib/securityLogsData";
 
 type Range = "hour" | "today" | "7d" | "30d";
 type Speed = "all" | "slow" | "failed";
@@ -17,12 +18,14 @@ export default function ActionTimingPage() {
   const [speed, setSpeed] = useState<Speed>("all");
   const [role, setRole] = useState("all");
   const [query, setQuery] = useState("");
+  const timing = useActionTiming("super_admin", range);
+  const ACTIONS = timing.rows;
 
   const unique = (pick: (row: ActionLog) => string) => [...new Set(ACTIONS.map(pick))].sort();
   const options = (all: string, values: string[]) => [{ value: "all", label: all }, ...values.map((value) => ({ value, label: value }))];
 
   const rows = ACTIONS.filter((row) => {
-    if (range === "hour" && row.clickedAt < "10:45") return false;
+    if (timing.isSample && range === "hour" && row.clickedAt < "10:45") return false;
     if (org !== "all" && row.org !== org) return false;
     if (action !== "all" && row.action !== action) return false;
     if (role !== "all" && row.role !== role) return false;
@@ -89,7 +92,9 @@ export default function ActionTimingPage() {
           rowKey={(row) => row.id}
           pageSize={15}
           columns={actionColumns({ showOrg: true })}
-          empty={<EmptyState title="No actions match these filters" />}
+          empty={
+            <EmptyState title={timing.isLoading ? "Loading actions…" : timing.error ? timing.error.message : "No actions match these filters"} />
+          }
         />
       </Card>
     </>

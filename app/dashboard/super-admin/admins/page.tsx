@@ -16,13 +16,14 @@ import {
   KpiGrid,
   Notice,
   PageHeader,
-  PendingAction,
   Person,
   SearchField,
   SelectField,
 } from "../../_console/components/ui";
 import { formatDate, formatNumber, formatRelative } from "../../_console/lib/format";
-import { SHOW_SAMPLE_DATA, adminAuth } from "../../_console/lib/sampleData";
+import { SHOW_SAMPLE_DATA, adminAuth as sampleAdminAuth, type AdminAuth } from "../../_console/lib/sampleData";
+import { refreshOrgUsers, resendInvite, resetMfa, useAuthForUsers } from "../../_console/lib/orgAdminApi";
+import { invalidateResource } from "../../_console/lib/useResource";
 import {
   currentAdmin,
   isPendingStatus,
@@ -48,6 +49,43 @@ export default function SuperAdminAdminsPage() {
   const orgByName = useMemo(() => new Map(rows.map((row) => [row.name.trim().toLowerCase(), row])), [rows]);
   const list = useMemo(() => admins.data ?? [], [admins.data]);
   const orgFor = (admin: InvitedUser) => orgByName.get(admin.organizationName.trim().toLowerCase());
+  const authPairs = useMemo(
+    () =>
+      list.flatMap((admin) => {
+        const org = orgByName.get(admin.organizationName.trim().toLowerCase());
+        return org ? [{ orgId: org.id, userId: admin.id }] : [];
+      }),
+    [list, orgByName],
+  );
+  const realAuth = useAuthForUsers(authPairs);
+  // Real sign-in details from Cognito + audit log; sample figures only fill gaps.
+  const adminAuth = (admin: InvitedUser): AdminAuth | null => {
+    const real = realAuth.data?.[admin.id];
+    if (real) {
+      return { phone: real.phone ?? "", mfa: Boolean(real.mfa_enabled), lastLogin: real.last_login };
+    }
+    return sampleAdminAuth(admin);
+  };
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<{ tone: "green" | "red"; text: string } | null>(null);
+  const runAction = async (admin: InvitedUser, kind: "resend" | "mfa") => {
+    const org = orgFor(admin);
+    if (!org) return;
+    if (kind === "mfa" && !window.confirm(`Reset MFA for ${admin.name || admin.email}? They will set it up again at next sign-in.`)) return;
+    setBusyId(admin.id);
+    setActionMessage(null);
+    try {
+      if (kind === "resend") await resendInvite(org.id, admin.id);
+      else await resetMfa(org.id, admin.id);
+      setActionMessage({ tone: "green", text: kind === "resend" ? `Invite re-sent to ${admin.email}.` : `MFA reset for ${admin.email}.` });
+      refreshOrgUsers(org.id);
+      invalidateResource("user-auth-batch:");
+    } catch (error) {
+      setActionMessage({ tone: "red", text: error instanceof Error ? error.message : "Action failed" });
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const visible = list.filter((admin) => {
     const needle = query.trim().toLowerCase();
@@ -83,6 +121,7 @@ export default function SuperAdminAdminsPage() {
                   { header: "Organisation", value: (a: InvitedUser) => a.organizationName },
                   { header: "Admin since", value: (a: InvitedUser) => formatDate(a.createdAt) },
                   { header: "MFA", value: (a: InvitedUser) => (adminAuth(a) ? (adminAuth(a)?.mfa ? "On" : "Off") : "") },
+                  { header: "Phone", value: (a: InvitedUser) => adminAuth(a)?.phone ?? "" },
                   { header: "Last login", value: (a: InvitedUser) => formatDate(adminAuth(a)?.lastLogin) },
                 ],
                 rows: visible,
@@ -97,6 +136,7 @@ export default function SuperAdminAdminsPage() {
       />
 
       {admins.error ? <Notice tone="red" title="Couldn't load admins">{admins.error.message}</Notice> : null}
+      {actionMessage ? <Notice tone={actionMessage.tone} title={actionMessage.text} /> : null}
 
       <KpiGrid>
         <Kpi label="Admins" loading={loading} value={formatNumber(list.length)} hint="one per organisation" />
@@ -111,7 +151,7 @@ export default function SuperAdminAdminsPage() {
 
       <FilterBar>
         <SearchField id="ad-q" value={query} onChange={setQuery} placeholder="Name, email or organisation" />
-        {SHOW_SAMPLE_DATA ? (
+        {SHOW_SAMPLE_DATA || realAuth.data ? (
           <>
             <SelectField
               id="ad-mfa"
@@ -192,13 +232,22 @@ export default function SuperAdminAdminsPage() {
               },
               sortValue: (a) => (adminAuth(a)?.mfa ? 1 : 0),
             },
+            {
+              id: "phone",
+              header: "Phone",
+              cell: (a) => {
+                const phone = adminAuth(a)?.phone;
+                return phone ? <span className="cpc-small">{phone}</span> : <span className="cpc-muted">—</span>;
+              },
+              sortValue: (a) => adminAuth(a)?.phone ?? "",
+            },
             { id: "since", header: "Admin since", cell: (a) => <span className="cpc-small">{formatDate(a.createdAt)}</span>, sortValue: (a) => a.createdAt ?? "" },
             {
               id: "login",
               header: "Last login",
               cell: (a) => {
                 const last = adminAuth(a)?.lastLogin;
-                return last ? <span className="cpc-small">{formatRelative(last)}</span> : <span className="cpc-muted">{SHOW_SAMPLE_DATA ? "Never" : "—"}</span>;
+                return last ? <span className="cpc-small">{formatRelative(last)}</span> : <span className="cpc-muted">{SHOW_SAMPLE_DATA || realAuth.data?.[a.id] ? "Never" : "—"}</span>;
               },
               sortValue: (a) => adminAuth(a)?.lastLogin ?? "",
             },
@@ -210,9 +259,13 @@ export default function SuperAdminAdminsPage() {
                 return (
                   <div className="cpc-actions" style={{ flexWrap: "nowrap" }}>
                     {isPendingStatus(a.status) ? (
-                      <PendingAction small reason="Resending an invite needs a resend endpoint">Resend invite</PendingAction>
+                      <button type="button" className="cpc-btn cpc-btn-sm" disabled={!org || busyId === a.id} onClick={() => runAction(a, "resend")}>
+                        {busyId === a.id ? "Sending…" : "Resend invite"}
+                      </button>
                     ) : (
-                      <PendingAction small reason="Resetting MFA needs a Cognito admin endpoint">Reset MFA</PendingAction>
+                      <button type="button" className="cpc-btn cpc-btn-sm" disabled={!org || busyId === a.id} onClick={() => runAction(a, "mfa")}>
+                        {busyId === a.id ? "Resetting…" : "Reset MFA"}
+                      </button>
                     )}
                     <button type="button" className="cpc-btn cpc-btn-sm" disabled={!org} onClick={() => org && setChangeFor(org)}>
                       Change admin

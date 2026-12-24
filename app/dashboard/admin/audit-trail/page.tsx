@@ -7,6 +7,8 @@ import { DateRangeFilter, useDateRange } from "../../_console/components/DateRan
 import { ExportMenu } from "../../_console/components/ExportMenu";
 import { Avatar, Badge, Card, EmptyState, FilterBar, PageHeader, SearchField, SelectField, type Tone } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
+import { changePairs, useAuditFeed, type ApiAuditItem } from "../../_console/lib/auditFeed";
+import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
 
 // ============================================================================
 // Types & Interfaces
@@ -27,13 +29,16 @@ interface ActivityRow {
   client: string;
   record: string;
   changes: ChangeToken[];
+  /** Real rows carry their exact time; sample rows are parsed from `timestamp`. */
+  at?: Date;
+  id?: string;
 }
 
 // ============================================================================
 // Baseline Mock Data Matching the Image
 // ============================================================================
 
-const DEFAULT_ACTIVITIES: ActivityRow[] = [
+const SAMPLE_ACTIVITIES: ActivityRow[] = [
   {
     timestamp: "Jun 10, 11:47",
     action: "Edited property",
@@ -145,6 +150,38 @@ const DEFAULT_ACTIVITIES: ActivityRow[] = [
 // Helpers
 // ============================================================================
 
+/** Map a GET /audit-logs row to the activity table's row. */
+function toActivityRow(item: ApiAuditItem): ActivityRow {
+  const at = new Date(item.timestamp);
+  const name = item.actor?.name || "System";
+  const changes: ChangeToken[] = [];
+  changePairs(item.before, item.after).forEach((pair, index) => {
+    if (index > 0) changes.push({ type: "separator", text: " · " });
+    changes.push({ type: "label", text: `${pair.field}: ` });
+    if (pair.before !== "—") {
+      changes.push({ type: "old", text: pair.before }, { type: "arrow", text: " → " });
+    }
+    changes.push({ type: "new", text: pair.after });
+  });
+  return {
+    id: item.log_id,
+    at,
+    timestamp: `${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`,
+    action: item.action_label,
+    actionClass: "",
+    doneByInitials: "",
+    doneByAvatarBg: "",
+    doneByName: name,
+    client: item.client?.name || "—",
+    record: [item.record?.name, item.record?.id ? `#${item.record.id}` : ""].filter(Boolean).join(" · ") || "—",
+    changes,
+  };
+}
+
+function activityTime(a: ActivityRow) {
+  return a.at?.getTime() ?? parseActivityDate(a.timestamp)?.getTime();
+}
+
 /** "Jun 10, 11:47" → a Date in 2026 (the sample data's year). */
 function parseActivityDate(timestamp: string): Date | null {
   const match = /^([A-Za-z]{3}) (\d{1,2}), (\d{1,2}):(\d{2})$/.exec(timestamp.trim());
@@ -187,6 +224,12 @@ export default function AuditTrailReportPage() {
   const [client, setClient] = useState("all");
   const [action, setAction] = useState("all");
 
+  const feedFrom = range.range.from.toISOString().replace(/\.\d{3}Z$/, "Z");
+  const feed = useAuditFeed(feedFrom);
+  const realRows = useMemo(() => (feed.data ?? []).filter((item) => !/^(login\.|password\.)/.test(item.event_type)).map(toActivityRow), [feed.data]);
+  const useSample = SHOW_SAMPLE_DATA && !feed.isLoading && (Boolean(feed.error) || realRows.length === 0);
+  const DEFAULT_ACTIVITIES = useSample ? SAMPLE_ACTIVITIES : realRows;
+
   const people = [...new Set(DEFAULT_ACTIVITIES.map((a) => a.doneByName))];
   const clients = [...new Set(DEFAULT_ACTIVITIES.map((a) => a.client))];
   const actions = [...new Set(DEFAULT_ACTIVITIES.map((a) => a.action))];
@@ -199,12 +242,12 @@ export default function AuditTrailReportPage() {
       if (person !== "all" && a.doneByName !== person) return false;
       if (client !== "all" && a.client !== client) return false;
       if (action !== "all" && a.action !== action) return false;
-      const when = parseActivityDate(a.timestamp)?.getTime();
+      const when = activityTime(a);
       if (when != null && (when < start || when > end)) return false;
       if (needle && !`${a.record} ${a.changes.map((c) => c.text).join("")}`.toLowerCase().includes(needle)) return false;
       return true;
     });
-  }, [query, person, client, action, range.range.from, range.range.to]);
+  }, [DEFAULT_ACTIVITIES, query, person, client, action, range.range.from, range.range.to]);
 
   const filtersOn = query || person !== "all" || client !== "all" || action !== "all";
 
@@ -261,12 +304,12 @@ export default function AuditTrailReportPage() {
         <DataTable<ActivityRow>
           caption="Audit trail"
           rows={visible}
-          rowKey={(a) => `${a.timestamp}-${a.record}`}
+          rowKey={(a) => a.id ?? `${a.timestamp}-${a.record}`}
           pageSize={10}
           initialSort={{ id: "time", direction: "desc" }}
-          empty={<EmptyState title="No activity matches these filters" />}
+          empty={<EmptyState title={feed.isLoading ? "Loading activity…" : feed.error ? feed.error.message : "No activity matches these filters"} />}
           columns={[
-            { id: "time", header: "Time", cell: (a) => <span className="cpc-num cpc-small">{a.timestamp}</span>, sortValue: (a) => parseActivityDate(a.timestamp)?.getTime() ?? 0 },
+            { id: "time", header: "Time", cell: (a) => <span className="cpc-num cpc-small">{a.timestamp}</span>, sortValue: (a) => activityTime(a) ?? 0 },
             { id: "action", header: "Action", cell: (a) => <Badge tone={actionTone(a.action)}>{a.action}</Badge>, sortValue: (a) => a.action },
             {
               id: "by",

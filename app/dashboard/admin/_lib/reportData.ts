@@ -1,52 +1,74 @@
+"use client";
+
 /**
- * Sample organisation data for the admin report pages (portfolio, transactions,
- * properties, entities). One generator feeds every page so clients,
- * properties, entities and transactions agree with each other.
+ * Organisation report data for the admin report pages (portfolio,
+ * transactions, properties, entities, accountants), from the core API
+ * orgreports package via the BFF routes under /api/orgs/{orgId}/...
  *
- * Replace with the reporting API once it exists; the shapes below are what
- * the pages need.
+ * The caller's org comes from GET /api/users/me. Lists are fetched whole
+ * (limit 5000) and filtered on the page — fine at current sizes; move the
+ * filters to the server-side query params when an org outgrows it.
  */
 
-export const ACCOUNTANTS = ["Akash Sharma", "Satnam Singh", "Priya Rajan", "Jessica Tran", "Michael Chen"] as const;
+import { useMemo } from "react";
+import { apiGet } from "../../_console/lib/api";
+import { useResource } from "../../_console/lib/useResource";
+import { useCurrentUser } from "../../_console/lib/superAdminData";
 
-export const ENTITY_TYPES = ["Discretionary trust", "Unit trust", "SMSF", "Company (Pty Ltd)", "Individual", "Partnership"] as const;
-export type EntityType = (typeof ENTITY_TYPES)[number];
+export const ENTITY_TYPES = ["Individual", "Partnership", "Company (Pty Ltd)", "Trust", "SMSF"] as const;
+export type EntityType = string;
 
-export const PROPERTY_TYPES = ["Residential", "Commercial", "Vacant land", "Under construction"] as const;
-export const PROPERTY_STATUSES = ["Rented", "Vacant", "Self-occupied", "Available for rent", "Under renovation", "Listed for sale"] as const;
+export const PROPERTY_TYPES = ["Residential", "Commercial", "Vacant land"] as const;
 
-export type TxSource = "Bank" | "Reconciliation" | "Manual";
-export const TX_SOURCES: TxSource[] = ["Bank", "Reconciliation", "Manual"];
+/** How a transaction came to exist (derived server-side). */
+export type TxSource = "Reconciliation" | "Document" | "Journal" | "Manual";
+export const TX_SOURCES: TxSource[] = ["Reconciliation", "Document", "Journal", "Manual"];
 
-export const INCOME_CATEGORIES = ["Rental income", "Other income"];
-export const EXPENSE_CATEGORIES = ["Interest / loan", "Maintenance", "Management fees", "Rates & strata", "Insurance", "Other expenses"];
-
-export type ReportClient = { id: string; name: string; email: string; accountant: string };
+export type ReportClient = {
+  id: string;
+  name: string;
+  email: string;
+  accountant: string;
+  accountantId: string;
+  isActive: boolean;
+  entities: number;
+  properties: number;
+  value: number;
+  transactions: number;
+  toReview: number;
+  createdAt: string | null;
+};
 export type ReportEntity = {
   id: string;
   name: string;
   type: EntityType;
+  typeKey: string;
   clientId: string;
   client: string;
   accountant: string;
+  accountantId: string;
   propertyIds: string[];
   value: number;
   transactions: number;
 };
 export type ReportProperty = {
   id: string;
+  name: string;
   address: string;
   suburb: string;
   state: string;
-  type: (typeof PROPERTY_TYPES)[number];
-  status: (typeof PROPERTY_STATUSES)[number];
+  type: string;
+  status: string;
   clientId: string;
   client: string;
   accountant: string;
+  accountantId: string;
   entityId: string;
   entity: string;
   value: number;
   loan: number;
+  loanStatus: string;
+  /** Reviewed revenue over the trailing 12 months (ex-GST). */
   rentPerYear: number;
 };
 export type ReportTransaction = {
@@ -54,184 +76,157 @@ export type ReportTransaction = {
   date: string; // yyyy-mm-dd
   clientId: string;
   client: string;
+  entityId: string;
+  entity: string;
   property: string;
   kind: "Income" | "Expense";
   category: string;
-  amount: number; // positive; kind gives the sign
+  description: string;
+  amount: number; // gross, positive; kind gives the sign
+  gst: number;
+  net: number;
+  addedById: string;
   addedBy: string;
   source: TxSource;
   reviewed: boolean;
+  reviewStatus: string;
+  createdAt: string;
+};
+export type ReportAccountant = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  status: "Active" | "Pending setup" | "Inactive";
+  joinedAt: string | null;
+  lastActiveAt: string | null;
+  clients: number;
+  entities: number;
+  properties: number;
+  portfolioValue: number;
+  transactions: number;
+  pendingReview: number;
+  reviewed: number;
+  reconciliationRate: number | null;
+  addedByThem: number;
+  documents: number;
+};
+export type ReconciledRow = { id: string; name: string; statements: number; documents: number; lines: number };
+
+type Page<T> = { items: T[]; total: number };
+
+const ALL = "limit=5000";
+
+/** The signed-in admin's organisation id (undefined while loading). */
+export function useOrgId() {
+  const me = useCurrentUser();
+  return { orgId: me.data?.orgId || undefined, error: me.error, isLoading: me.isLoading };
+}
+
+function orgPath(orgId: string, path: string) {
+  return `/api/orgs/${encodeURIComponent(orgId)}${path}`;
+}
+
+/** One org-scoped GET, cached by path. */
+export function useOrgResource<T>(path: string | null) {
+  const org = useOrgId();
+  const full = org.orgId && path ? orgPath(org.orgId, path) : null;
+  const res = useResource<T>(full ? `orgreports:${full}` : null, () => apiGet<T>(full as string));
+  return {
+    data: res.data,
+    error: org.error ?? res.error,
+    isLoading: org.isLoading || res.isLoading || (!org.orgId && !org.error),
+    reload: res.reload,
+  };
+}
+
+export function useAccountants() {
+  const res = useOrgResource<Page<ReportAccountant>>("/accountants");
+  return { ...res, accountants: res.data?.items ?? [] };
+}
+
+/**
+ * Everything the report pages compute from: clients, entities, properties,
+ * and (when a window is given) the transactions dated inside it.
+ */
+export function useReportData(window?: { from: string; to: string } | null, need: { transactions?: boolean } = {}) {
+  const clients = useOrgResource<Page<ReportClient>>(`/reports/clients`);
+  const entities = useOrgResource<Page<ReportEntity>>(`/reports/entities?${ALL}`);
+  const properties = useOrgResource<Page<ReportProperty>>(`/reports/properties?${ALL}`);
+  const txPath = need.transactions
+    ? `/reports/transactions?${ALL}${window ? `&from=${window.from}&to=${window.to}` : ""}`
+    : null;
+  const transactions = useOrgResource<Page<ReportTransaction>>(txPath);
+  const accountants = useAccountants();
+
+  const parts = [clients, entities, properties, accountants, ...(txPath ? [transactions] : [])];
+  const error = parts.find((p) => p.error)?.error;
+  const isLoading = !error && parts.some((p) => p.isLoading);
+
+  return useMemo(
+    () => ({
+      clients: clients.data?.items ?? [],
+      entities: entities.data?.items ?? [],
+      properties: properties.data?.items ?? [],
+      transactions: transactions.data?.items ?? [],
+      accountants: accountantNames(accountants.accountants, clients.data?.items ?? []),
+      propertyStatuses: [...new Set((properties.data?.items ?? []).map((p) => p.status).filter(Boolean))].sort(),
+      isLoading,
+      error,
+      reload: () => parts.forEach((p) => p.reload()),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clients.data, entities.data, properties.data, transactions.data, accountants.data, isLoading, error],
+  );
+}
+
+/** Accountant names for filter dropdowns: the roster, plus any name a client row carries. */
+function accountantNames(roster: ReportAccountant[], clients: ReportClient[]) {
+  const names = new Set(roster.map((a) => a.name));
+  for (const c of clients) if (c.accountant) names.add(c.accountant);
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/** GET /reports/transactions/summary — used for "Bank statements reconciled". */
+export type TransactionsSummary = {
+  from: string;
+  to: string;
+  timezone: string;
+  bucketUnit: "hour" | "day" | "month";
+  points: { bucket: string; type: "income" | "expense" | "contra" | "journal"; count: number; amount: number; gst: number }[];
+  byType: Record<"income" | "expense" | "contra" | "journal", { count: number; amount: number; gst: number }>;
+  byAccountant: { id: string; name: string; count: number; income: number; expense: number; contra: number; journal: number }[];
+  reconciled: ReconciledRow[];
 };
 
-const CLIENT_NAMES = [
-  "Sneha Bansal", "Raj Patel", "Li Chen", "Mark Williams", "David Thomas", "Sarah Jackson", "Thomas Perez", "John Harris",
-  "Olivia Ramirez", "Robert Walker", "Maria King", "Linda Flores", "Richard Williams", "Barbara Garcia", "Joseph Rodriguez",
-  "Susan Lopez", "Margaret Moore", "Daniel Lee", "Patricia White", "Matthew Clark", "Jennifer Robinson", "Elizabeth Scott",
-  "Mark Hill", "Dorothy Johnson",
-];
-const STREETS = ["Maple St", "Park Ave", "River Rd", "Coast Dr", "Hill Ct", "Church St", "Harbour Rd", "Oak Ave", "Beach Rd", "Pine Rd", "View St", "High St", "Collins St", "George St", "King St"];
-const SUBURBS: [string, string][] = [
-  ["Sydney", "NSW"], ["Parramatta", "NSW"], ["Melbourne", "VIC"], ["Richmond", "VIC"], ["Brisbane", "QLD"],
-  ["Southport", "QLD"], ["Perth", "WA"], ["Fremantle", "WA"], ["Adelaide", "SA"], ["Hobart", "TAS"],
-];
-
-/** Small deterministic random generator so the sample data is the same on every visit. */
-function seeded(seed: number) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
+export function useTransactionsSummary(params: { from: string; to: string; accountant?: string; type?: string } | null) {
+  const qs = params
+    ? new URLSearchParams(
+        Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1]) && entry[1] !== "all"),
+      ).toString()
+    : "";
+  return useOrgResource<TransactionsSummary>(params ? `/reports/transactions/summary?${qs}` : null);
 }
 
-function pick<T>(random: () => number, list: readonly T[]): T {
-  return list[Math.floor(random() * list.length)];
-}
-
-function isoDay(date: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function build() {
-  const random = seeded(20260610);
-  const clients: ReportClient[] = CLIENT_NAMES.map((name, index) => ({
-    id: `c${index + 1}`,
-    name,
-    email: `${name.toLowerCase().replace(/[^a-z]+/g, ".")}@email.com`,
-    accountant: ACCOUNTANTS[index % ACCOUNTANTS.length],
-  }));
-
-  const entities: ReportEntity[] = [];
-  const properties: ReportProperty[] = [];
-  clients.forEach((client, clientIndex) => {
-    const surname = client.name.split(" ").slice(-1)[0];
-    const entityCount = 1 + Math.floor(random() * 4);
-    for (let e = 0; e < entityCount; e += 1) {
-      const type = e === 0 && clientIndex % 3 === 0 ? "Discretionary trust" : pick(random, ENTITY_TYPES);
-      const name =
-        type === "Individual"
-          ? client.name
-          : type === "SMSF"
-            ? `${surname} Super Fund`
-            : type === "Company (Pty Ltd)"
-              ? `${surname} Holdings Pty Ltd`
-              : type === "Partnership"
-                ? `${surname} & Co Partnership`
-                : type === "Unit trust"
-                  ? `${surname} Unit Trust`
-                  : `${surname} Family Trust`;
-      entities.push({
-        id: `e${entities.length + 1}`,
-        name: entities.some((item) => item.name === name) ? `${name} No. ${e + 1}` : name,
-        type,
-        clientId: client.id,
-        client: client.name,
-        accountant: client.accountant,
-        propertyIds: [],
-        value: 0,
-        transactions: 0,
-      });
-    }
-    const own = entities.filter((item) => item.clientId === client.id);
-    const propertyCount = 1 + Math.floor(random() * 8);
-    for (let p = 0; p < propertyCount; p += 1) {
-      const type = random() < 0.7 ? "Residential" : pick(random, PROPERTY_TYPES);
-      const [suburb, state] = pick(random, SUBURBS);
-      const base = type === "Commercial" ? 1_400_000 : type === "Vacant land" ? 420_000 : type === "Under construction" ? 650_000 : 780_000;
-      const value = Math.round((base * (0.55 + random() * 1.3)) / 5000) * 5000;
-      const entity = own[Math.floor(random() * own.length)];
-      const status = type === "Vacant land" ? "Vacant" : type === "Under construction" ? "Under renovation" : random() < 0.62 ? "Rented" : pick(random, PROPERTY_STATUSES);
-      const property: ReportProperty = {
-        id: `p${properties.length + 1}`,
-        address: `${1 + Math.floor(random() * 98)} ${pick(random, STREETS)}`,
-        suburb,
-        state,
-        type,
-        status,
-        clientId: client.id,
-        client: client.name,
-        accountant: client.accountant,
-        entityId: entity.id,
-        entity: entity.name,
-        value,
-        loan: Math.round((value * (0.2 + random() * 0.55)) / 5000) * 5000,
-        rentPerYear: status === "Rented" ? Math.round((value * (0.032 + random() * 0.02)) / 100) * 100 : 0,
-      };
-      properties.push(property);
-      entity.propertyIds.push(property.id);
-      entity.value += value;
-    }
-  });
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const transactions: ReportTransaction[] = [];
-  for (let i = 0; i < 420; i += 1) {
-    const property = pick(random, properties);
-    const income = random() < 0.42;
-    const daysAgo = Math.floor(Math.pow(random(), 1.4) * 365);
-    const date = new Date(today);
-    date.setDate(date.getDate() - daysAgo);
-    const category = income ? (random() < 0.88 ? "Rental income" : "Other income") : pick(random, EXPENSE_CATEGORIES);
-    const amount = income
-      ? Math.round((property.rentPerYear / 12 || 900 + random() * 2400) / 10) * 10
-      : Math.round((category === "Interest / loan" ? 1200 + random() * 3600 : 80 + random() * 1500) / 10) * 10;
-    const sourceRoll = random();
-    transactions.push({
-      id: `t${i + 1}`,
-      date: isoDay(date),
-      clientId: property.clientId,
-      client: property.client,
-      property: `${property.address}, ${property.suburb}`,
-      kind: income ? "Income" : "Expense",
-      category,
-      amount,
-      addedBy: property.accountant,
-      source: sourceRoll < 0.52 ? "Bank" : sourceRoll < 0.84 ? "Reconciliation" : "Manual",
-      reviewed: daysAgo > 14 ? random() < 0.86 : random() < 0.4,
-    });
-    const entity = entities.find((item) => item.id === property.entityId);
-    if (entity) entity.transactions += 1;
-  }
-  transactions.sort((a, b) => b.date.localeCompare(a.date));
-
-  return { clients, entities, properties, transactions };
-}
-
-let cache: ReturnType<typeof build> | null = null;
-
-/** All sample report data, built once. */
-export function reportData() {
-  if (!cache) cache = build();
-  return cache;
-}
-
-/** Bank statements each accountant has reconciled (sample), highest first. */
-export function reconciledByAccountant(days: number) {
-  const scale = Math.max(days / 365, 0.05);
-  const base: Record<string, [number, number]> = {
-    "Akash Sharma": [612, 248],
-    "Satnam Singh": [438, 196],
-    "Priya Rajan": [521, 231],
-    "Jessica Tran": [356, 162],
-    "Michael Chen": [174, 88],
-  };
-  return ACCOUNTANTS.map((name) => ({
-    name,
-    documents: Math.round(base[name][0] * scale),
-    statements: Math.round(base[name][1] * scale),
-  })).sort((a, b) => b.statements - a.statements);
-}
-
+/** Exact to the cent: never rounded, never K/M. */
 export function money(value: number) {
-  const abs = Math.abs(value);
-  const sign = value < 0 ? "-" : "";
-  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(1)}M`;
-  if (abs >= 10_000) return `${sign}$${Math.round(abs / 1000)}K`;
-  return `${sign}$${abs.toLocaleString("en-AU")}`;
+  return `${value < 0 ? "-" : ""}$${Math.abs(value).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export function exactMoney(value: number) {
-  return `${value < 0 ? "-" : ""}$${Math.abs(value).toLocaleString("en-AU", { maximumFractionDigits: 0 })}`;
+export const exactMoney = money;
+
+export function errorText(error: unknown) {
+  return error instanceof Error ? error.message : "Something went wrong";
+}
+
+/** "Today" / "Yesterday" / "3 days ago" / a date, from an ISO timestamp. */
+export function lastActiveLabel(iso: string | null) {
+  if (!iso) return "Never";
+  const then = new Date(iso);
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(new Date()) - startOf(then)) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 30) return `${days} days ago`;
+  return then.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 }
