@@ -1,7 +1,6 @@
 "use client";
 
 import { Skeleton } from "boneyard-js/react";
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { PortalDashboardSkeleton } from "../../components/PortalSkeletons";
 import { getSession } from "@/src/lib/session";
@@ -9,6 +8,12 @@ import "./admin.css";
 import ExportMenu, { type ExportColumn } from "./_components/ExportMenu";
 import TransactionsOverview from "./_components/TransactionsOverview";
 import { RANGE_PRESETS, isoDay, resolveRange, type RangeId } from "../_console/components/DateRange";
+import { lastActiveLabel, money, useAccountants, useOrgResource } from "./_lib/reportData";
+
+type PortfolioResponse = {
+  totals: { revenue: number; expenses: number; net: number; portfolioValue: number; clients: number; properties: number; entities: number };
+  monthly: { month: string; income: number; expense: number }[];
+};
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -148,25 +153,72 @@ export default function AdminPage() {
     loadAdminDashboard();
   }, []);
 
-  // Figures for the selected period. Portfolio value and clients are as at today;
-  // profit covers the period. Sample figures until the reporting API exists.
-  const periodShare = Math.min(1, range.days / 365);
+  // Figures for the selected period (GET /orgs/{orgId}/reports/portfolio).
+  const portfolio = useOrgResource<PortfolioResponse>(`/reports/portfolio?from=${isoDay(range.from)}&to=${isoDay(range.to)}`);
+  // The chart always shows the last 12 months.
+  const chartWindow = useMemo(() => {
+    const now = new Date();
+    const list: { key: string; label: string }[] = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      list.push({ key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: d.toLocaleDateString("en-AU", { month: "short", year: "2-digit" }) });
+    }
+    return list;
+  }, []);
+  const chartReport = useOrgResource<PortfolioResponse>(`/reports/portfolio?from=${chartWindow[0].key}-01&to=${isoDay(new Date())}`);
+  const totals = portfolio.data?.totals;
   const activeStats = {
-    portfolio: "$94.2M",
-    profit: `$${(2.7 * Math.max(periodShare, 0.04)).toFixed(1)}M`,
-    clients: 84,
-    factor: 1,
+    portfolio: totals ? money(totals.portfolioValue) : "—",
+    profit: totals ? money(totals.net) : "—",
+    clients: totals?.clients ?? 0,
   };
-  // Revenue vs Expenses SVG Chart Data (base year figures)
-  const chartMonths = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
-  const baseRevenue = [440, 390, 340, 500, 480, 420, 280, 480, 610, 630, 690, 660];
-  const baseExpenses = [280, 250, 210, 310, 300, 280, 190, 300, 380, 410, 440, 450];
-  const baseNetProfit = [160, 140, 130, 190, 180, 140, 90, 180, 230, 220, 250, 210];
+  const chartMonths = chartWindow.map((m) => m.label);
+  const byMonth = new Map((chartReport.data?.monthly ?? []).map((m) => [m.month, m]));
+  const revenueData = chartWindow.map((m) => byMonth.get(m.key)?.income ?? 0);
+  const expensesData = chartWindow.map((m) => byMonth.get(m.key)?.expense ?? 0);
+  const netProfitData = chartWindow.map((_, i) => revenueData[i] - expensesData[i]);
+  const chartMax = Math.max(1, ...revenueData, ...expensesData, ...netProfitData);
+  const gridValues = [0, 1, 2, 3, 4].map((i) => (chartMax * i) / 4);
 
-  // Adjust values based on the month factor
-  const revenueData = baseRevenue.map((val) => Math.round(val * activeStats.factor));
-  const expensesData = baseExpenses.map((val) => Math.round(val * activeStats.factor));
-  const netProfitData = baseNetProfit.map((val) => Math.round(val * activeStats.factor));
+  // Accountant performance (GET /orgs/{orgId}/accountants).
+  const roster = useAccountants();
+  const perfRows: PerfRow[] = roster.accountants.map((a, i) => {
+    const label = lastActiveLabel(a.lastActiveAt);
+    return {
+      name: a.name || a.email,
+      role: a.status === "Active" ? "Accountant" : a.status,
+      clients: a.clients,
+      value: money(a.portfolioValue),
+      txs: a.transactions,
+      avatar: (a.name || a.email).split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase(),
+      avatarClass: AVATAR_CLASSES[i % AVATAR_CLASSES.length],
+      lastActive: label,
+      lastActiveClass: label === "Today" ? "today" : label === "Yesterday" ? "yesterday" : "days-ago",
+      clientsPerMonth: 0,
+      txPctPerMonth: 0,
+    };
+  });
+  // Breakdown cards (GET /orgs/{orgId}/reports/entities and /properties).
+  const entitiesReport = useOrgResource<{ items: { type: string; clientId: string; value: number }[] }>("/reports/entities?limit=5000");
+  const propertiesReport = useOrgResource<{ items: { status: string }[] }>("/reports/properties?limit=5000");
+  const entityBreakdown = useMemo(() => {
+    const map = new Map<string, { value: number; clients: Set<string> }>();
+    for (const e of entitiesReport.data?.items ?? []) {
+      const row = map.get(e.type || "Other") ?? { value: 0, clients: new Set<string>() };
+      row.value += e.value || 0;
+      if (e.clientId) row.clients.add(e.clientId);
+      map.set(e.type || "Other", row);
+    }
+    return [...map].map(([type, r]) => ({ type, value: r.value, clients: r.clients.size })).sort((x, y) => y.value - x.value);
+  }, [entitiesReport.data]);
+  const entityMax = Math.max(0, ...entityBreakdown.map((r) => r.value));
+  const statusBreakdown = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of propertiesReport.data?.items ?? []) map.set(p.status || "Unknown", (map.get(p.status || "Unknown") ?? 0) + 1);
+    return [...map].map(([status, count]) => ({ status, count })).sort((x, y) => y.count - x.count);
+  }, [propertiesReport.data]);
+  const propertyTotal = propertiesReport.data?.items.length ?? orgTotals?.properties ?? 0;
+  const transactionCount = roster.accountants.reduce((sum, a) => sum + a.transactions, 0);
 
   const exportColumns: ExportColumn<PerfRow>[] = [
     { header: "Accountant", value: (row) => row.name },
@@ -190,7 +242,7 @@ export default function AdminPage() {
 
     const points = netProfitData.map((val, i) => {
       const x = xStart + i * spacing + spacing / 2;
-      const y = yStart + chartHeight - (val / 700) * chartHeight;
+      const y = yStart + chartHeight - (val / chartMax) * chartHeight;
       return `${x},${y}`;
     });
     const linePath = `M ${points.join(" L ")}`;
@@ -198,8 +250,8 @@ export default function AdminPage() {
     return (
       <svg viewBox="0 0 700 260" width="100%" height="260" className="chart-svg-render">
         {/* Horizontal Grid Lines */}
-        {[0, 100, 200, 300, 400, 500, 600, 700].map((val) => {
-          const y = yStart + chartHeight - (val / 700) * chartHeight;
+        {gridValues.map((val) => {
+          const y = yStart + chartHeight - (val / chartMax) * chartHeight;
           return (
             <g key={val}>
               <line
@@ -219,7 +271,7 @@ export default function AdminPage() {
                 fontWeight="500"
                 fontFamily="Inter, sans-serif"
               >
-                ${val}K
+                {money(val)}
               </text>
             </g>
           );
@@ -228,8 +280,8 @@ export default function AdminPage() {
         {/* Vertical Columns for Revenue & Expenses */}
         {chartMonths.map((month, i) => {
           const xCenter = xStart + i * spacing + spacing / 2;
-          const revHeight = (revenueData[i] / 700) * chartHeight;
-          const expHeight = (expensesData[i] / 700) * chartHeight;
+          const revHeight = (revenueData[i] / chartMax) * chartHeight;
+          const expHeight = (expensesData[i] / chartMax) * chartHeight;
 
           const revY = yStart + chartHeight - revHeight;
           const expY = yStart + chartHeight - expHeight;
@@ -359,7 +411,7 @@ export default function AdminPage() {
         <header className="admin-dashboard-header">
           <div className="admin-header-title">
             <h1>Good morning</h1>
-            <p>Here's how {organizationName || "Sunrise Accounting Co."} is performing — {range.label}</p>
+            <p>Here&apos;s how {organizationName || "your organisation"} is performing — {range.label}</p>
           </div>
           <div className="admin-header-actions">
             <div style={{ position: "relative" }}>
@@ -434,7 +486,7 @@ export default function AdminPage() {
               filename={`ClearPortfolio_dashboard_${isoDay(range.from)}_${isoDay(range.to)}`}
               label="Export report"
               columns={exportColumns}
-              visibleRows={PERF_ROWS}
+              visibleRows={perfRows}
             />
           </div>
         </header>
@@ -471,7 +523,7 @@ export default function AdminPage() {
 
           <article className="admin-stat-card">
             <h3 className="stat-card-kicker">ACTIVE CLIENTS</h3>
-            <strong className="stat-card-value">{clientCount || activeStats.clients}</strong>
+            <strong className="stat-card-value">{activeStats.clients || clientCount}</strong>
             <p className="stat-card-trend">
               <span className="trend-positive">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
@@ -495,7 +547,7 @@ export default function AdminPage() {
             <div className="card-header-with-actions">
               <div className="card-title-group">
                 <h2>Revenue vs expenses</h2>
-                <p className="card-header-kicker">Monthly · AUD $K · last 12 months</p>
+                <p className="card-header-kicker">Monthly · AUD · last 12 months</p>
               </div>
               <div className="chart-legend-container">
                 <div className="legend-item">
@@ -525,18 +577,18 @@ export default function AdminPage() {
                     top: `${tooltipPos.y}px`
                   }}
                 >
-                  <div className="chart-tooltip-month">{chartMonths[hoveredMonthIndex]} 2025-26</div>
+                  <div className="chart-tooltip-month">{chartMonths[hoveredMonthIndex]}</div>
                   <div className="chart-tooltip-row">
                     <span><span className="chart-tooltip-dot" style={{ backgroundColor: "#039855" }} />Revenue:</span>
-                    <strong>${revenueData[hoveredMonthIndex]}K</strong>
+                    <strong>{money(revenueData[hoveredMonthIndex])}</strong>
                   </div>
                   <div className="chart-tooltip-row">
                     <span><span className="chart-tooltip-dot" style={{ backgroundColor: "#D92D20" }} />Expenses:</span>
-                    <strong>${expensesData[hoveredMonthIndex]}K</strong>
+                    <strong>{money(expensesData[hoveredMonthIndex])}</strong>
                   </div>
                   <div className="chart-tooltip-row">
                     <span><span className="chart-tooltip-dot" style={{ backgroundColor: "#1570EF" }} />Net Profit:</span>
-                    <strong>${netProfitData[hoveredMonthIndex]}K</strong>
+                    <strong>{money(netProfitData[hoveredMonthIndex])}</strong>
                   </div>
                 </div>
               )}
@@ -554,39 +606,39 @@ export default function AdminPage() {
               <div className="snapshot-row">
                 <span className="snapshot-label">Accountants</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">{accountantCount || 12}</span>
+                  <span className="snapshot-count">{roster.accountants.length || accountantCount}</span>
                   <span className="snapshot-subtext">active</span>
                 </div>
               </div>
               <div className="snapshot-row">
                 <span className="snapshot-label">Clients</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">{clientCount || 84}</span>
+                  <span className="snapshot-count">{activeStats.clients || clientCount}</span>
                   <span className="snapshot-subtext">registered</span>
                 </div>
               </div>
               <div className="snapshot-row">
                 <span className="snapshot-label">Properties</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">{orgTotals ? orgTotals.properties.toLocaleString() : "218"}</span>
+                  <span className="snapshot-count">{orgTotals ? orgTotals.properties.toLocaleString() : "—"}</span>
                 </div>
               </div>
               <div className="snapshot-row">
                 <span className="snapshot-label">Entities</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">{orgTotals ? orgTotals.entities.toLocaleString() : "143"}</span>
+                  <span className="snapshot-count">{orgTotals ? orgTotals.entities.toLocaleString() : "—"}</span>
                 </div>
               </div>
               <div className="snapshot-row">
                 <span className="snapshot-label">Transactions</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">4,821</span>
+                  <span className="snapshot-count">{transactionCount.toLocaleString("en-AU")}</span>
                 </div>
               </div>
               <div className="snapshot-row">
                 <span className="snapshot-label">Documents</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">{orgTotals ? orgTotals.documents.toLocaleString() : "1,094"}</span>
+                  <span className="snapshot-count">{orgTotals ? orgTotals.documents.toLocaleString() : "—"}</span>
                 </div>
               </div>
             </div>
@@ -600,59 +652,22 @@ export default function AdminPage() {
             <div className="card-header-with-actions">
               <div className="card-title-group">
                 <h2>Portfolio by entity type</h2>
-                <p className="card-header-kicker">$94.2M total</p>
+                <p className="card-header-kicker">{activeStats.portfolio} total</p>
               </div>
             </div>
             <div className="portfolio-entity-list">
-              <div className="portfolio-entity-item">
-                <div className="portfolio-entity-label-row">
-                  <span className="entity-label-name">Discretionary trust</span>
-                  <span className="entity-label-value">$32.4M · <span className="entity-label-clients">38 clients</span></span>
+              {entityBreakdown.length === 0 && <p className="card-header-kicker">No entities yet</p>}
+              {entityBreakdown.map((row, i) => (
+                <div className="portfolio-entity-item" key={row.type}>
+                  <div className="portfolio-entity-label-row">
+                    <span className="entity-label-name">{row.type}</span>
+                    <span className="entity-label-value">{money(row.value)} · <span className="entity-label-clients">{row.clients} clients</span></span>
+                  </div>
+                  <div className="progress-bar-container">
+                    <div className={`progress-bar-fill ${ENTITY_FILLS[i % ENTITY_FILLS.length]}`} style={{ width: `${entityMax ? Math.max(2, (row.value / entityMax) * 100) : 0}%` }} />
+                  </div>
                 </div>
-                <div className="progress-bar-container">
-                  <div className="progress-bar-fill progress-fill-purple" style={{ width: "80%" }} />
-                </div>
-              </div>
-
-              <div className="portfolio-entity-item">
-                <div className="portfolio-entity-label-row">
-                  <span className="entity-label-name">Individual</span>
-                  <span className="entity-label-value">$21.8M · <span className="entity-label-clients">26 clients</span></span>
-                </div>
-                <div className="progress-bar-container">
-                  <div className="progress-bar-fill progress-fill-blue" style={{ width: "54%" }} />
-                </div>
-              </div>
-
-              <div className="portfolio-entity-item">
-                <div className="portfolio-entity-label-row">
-                  <span className="entity-label-name">SMSF</span>
-                  <span className="entity-label-value">$19.6M · <span className="entity-label-clients">18 clients</span></span>
-                </div>
-                <div className="progress-bar-container">
-                  <div className="progress-bar-fill progress-fill-teal" style={{ width: "48%" }} />
-                </div>
-              </div>
-
-              <div className="portfolio-entity-item">
-                <div className="portfolio-entity-label-row">
-                  <span className="entity-label-name">Company (Pty Ltd)</span>
-                  <span className="entity-label-value">$11.2M · <span className="entity-label-clients">14 clients</span></span>
-                </div>
-                <div className="progress-bar-container">
-                  <div className="progress-bar-fill progress-fill-lightblue" style={{ width: "28%" }} />
-                </div>
-              </div>
-
-              <div className="portfolio-entity-item">
-                <div className="portfolio-entity-label-row">
-                  <span className="entity-label-name">Unit trust & partnership</span>
-                  <span className="entity-label-value">$9.2M · <span className="entity-label-clients">16 clients</span></span>
-                </div>
-                <div className="progress-bar-container">
-                  <div className="progress-bar-fill progress-fill-gray" style={{ width: "23%" }} />
-                </div>
-              </div>
+              ))}
             </div>
           </article>
 
@@ -661,69 +676,22 @@ export default function AdminPage() {
             <div className="card-header-with-actions">
               <div className="card-title-group">
                 <h2>Property portfolio status</h2>
-                <p className="card-header-kicker">218 properties</p>
+                <p className="card-header-kicker">{propertyTotal.toLocaleString("en-AU")} properties</p>
               </div>
             </div>
             <div className="property-status-list">
-              <div className="property-status-item">
-                <div className="property-status-left">
-                  <span className="status-dot-indicator status-dot-green" />
-                  Rented
+              {statusBreakdown.length === 0 && <p className="card-header-kicker">No properties yet</p>}
+              {statusBreakdown.map((row, i) => (
+                <div className="property-status-item" key={row.status}>
+                  <div className="property-status-left">
+                    <span className={`status-dot-indicator ${STATUS_DOTS[i % STATUS_DOTS.length]}`} />
+                    {row.status}
+                  </div>
+                  <div className="property-status-right">
+                    {row.count}<span className="property-status-pct">{propertyTotal ? Math.round((row.count / propertyTotal) * 100) : 0}%</span>
+                  </div>
                 </div>
-                <div className="property-status-right">
-                  94<span className="property-status-pct">43%</span>
-                </div>
-              </div>
-
-              <div className="property-status-item">
-                <div className="property-status-left">
-                  <span className="status-dot-indicator status-dot-gray" />
-                  Vacant
-                </div>
-                <div className="property-status-right">
-                  52<span className="property-status-pct">24%</span>
-                </div>
-              </div>
-
-              <div className="property-status-item">
-                <div className="property-status-left">
-                  <span className="status-dot-indicator status-dot-blue" />
-                  Self-occupied
-                </div>
-                <div className="property-status-right">
-                  38<span className="property-status-pct">17%</span>
-                </div>
-              </div>
-
-              <div className="property-status-item">
-                <div className="property-status-left">
-                  <span className="status-dot-indicator status-dot-yellow" />
-                  Available for rent
-                </div>
-                <div className="property-status-right">
-                  18<span className="property-status-pct">8%</span>
-                </div>
-              </div>
-
-              <div className="property-status-item">
-                <div className="property-status-left">
-                  <span className="status-dot-indicator status-dot-orange" />
-                  Under renovation
-                </div>
-                <div className="property-status-right">
-                  10<span className="property-status-pct">5%</span>
-                </div>
-              </div>
-
-              <div className="property-status-item">
-                <div className="property-status-left">
-                  <span className="status-dot-indicator status-dot-red" />
-                  Listed for sale
-                </div>
-                <div className="property-status-right">
-                  6<span className="property-status-pct">3%</span>
-                </div>
-              </div>
+              ))}
             </div>
           </article>
         </section>
@@ -797,7 +765,7 @@ export default function AdminPage() {
                 </tr>
               </thead>
               <tbody>
-                {PERF_ROWS.map((row) => {
+                {perfRows.map((row) => {
                   const change = perfChange(row, perfRange.days);
                   return (
                     <tr
@@ -923,13 +891,9 @@ type PerfRow = {
   txPctPerMonth: number;
 };
 
-// Sample data until the accountant performance API exists.
-const PERF_ROWS: PerfRow[] = [
-  { name: "Akash Sharma", role: "Senior accountant", clients: 11, value: "$18.4M", txs: 842, avatar: "AK", avatarClass: "avatar-blue", lastActive: "Today", lastActiveClass: "today", clientsPerMonth: 0.7, txPctPerMonth: 4.2 },
-  { name: "Satnam Singh", role: "Accountant", clients: 9, value: "$13.7M", txs: 614, avatar: "SN", avatarClass: "avatar-teal", lastActive: "Yesterday", lastActiveClass: "yesterday", clientsPerMonth: 0.4, txPctPerMonth: -2.6 },
-  { name: "Priya Rajan", role: "Accountant", clients: 8, value: "$9.8M", txs: 498, avatar: "PR", avatarClass: "avatar-purple", lastActive: "Today", lastActiveClass: "today", clientsPerMonth: -0.35, txPctPerMonth: 3.1 },
-  { name: "Michael Chen", role: "Junior accountant", clients: 5, value: "$4.1M", txs: 213, avatar: "MC", avatarClass: "avatar-orange", lastActive: "3 days ago", lastActiveClass: "days-ago", clientsPerMonth: -0.3, txPctPerMonth: -5.4 },
-];
+const ENTITY_FILLS = ["progress-fill-purple", "progress-fill-blue", "progress-fill-teal", "progress-fill-lightblue", "progress-fill-gray"];
+const STATUS_DOTS = ["status-dot-green", "status-dot-gray", "status-dot-blue", "status-dot-yellow", "status-dot-orange", "status-dot-red"];
+const AVATAR_CLASSES = ["avatar-blue", "avatar-teal", "avatar-purple", "avatar-orange"];
 
 /** Change over a period of `days`, compared with the period before it. */
 function perfChange(row: PerfRow, days: number) {

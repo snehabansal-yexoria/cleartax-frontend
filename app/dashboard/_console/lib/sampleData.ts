@@ -11,7 +11,7 @@ import type { InvitedUser, Organisation } from "./superAdminData";
  * Turn it off (false) once the real endpoints exist: every screen falls back
  * to the real API data and shows "—" where a figure isn't available.
  */
-export const SHOW_SAMPLE_DATA = true;
+export const SHOW_SAMPLE_DATA = false;
 
 const SAMPLE_PREFIX = "sample-";
 
