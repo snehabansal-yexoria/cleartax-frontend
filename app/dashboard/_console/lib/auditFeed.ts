@@ -6,7 +6,7 @@
  * the console's AuditKind buckets here.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet } from "./api";
 import { useResource } from "./useResource";
 import type { AuditEvent, AuditKind } from "./workspaceData";
@@ -190,4 +190,40 @@ export function daysAgoIso(days: number, now = new Date()) {
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - days);
   return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+export type AuditFacetOption = { value: string; label: string };
+export type AuditFacets = {
+  actors: AuditFacetOption[];
+  clients: AuditFacetOption[];
+  actions: AuditFacetOption[];
+  roles: AuditFacetOption[];
+  orgs?: AuditFacetOption[];
+};
+
+/** Dropdown values across every entry in scope (server side, not loaded rows). */
+export function useAuditFacets(fromIso: string, extra: Record<string, string> = {}) {
+  const params = new URLSearchParams({ from: fromIso, ...extra });
+  const qs = params.toString();
+  return useResource(`audit-facets:${qs}`, () => apiGet<AuditFacets>(`/api/audit-logs/facets?${qs}`, "Load audit filters"), 60_000);
+}
+
+/** `value`, settled for `delayMs` (search boxes). */
+export function useDebouncedValue<T>(value: T, delayMs = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setSettled(value), delayMs);
+    return () => clearTimeout(id);
+  }, [value, delayMs]);
+  return settled;
+}
+
+/** Drop "all"/empty values so they are not sent as filters. */
+export function auditFilters(values: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(values)) {
+    const t = v?.trim();
+    if (t && t !== "all") out[k] = t;
+  }
+  return out;
 }

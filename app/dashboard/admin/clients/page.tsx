@@ -772,7 +772,7 @@ export default function ClientsPage() {
                   <div className="flex flex-col gap-3">
                     <div className="flex justify-between items-center">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider font-sans">Recent Transactions</h3>
-                      <Link href="/dashboard/admin/transactions" className="text-xs text-blue-600 font-semibold hover:underline cursor-pointer">View All</Link>
+                      <Link href={`/dashboard/admin/transactions?client_id=${encodeURIComponent(selectedClient.id)}`} className="text-xs text-blue-600 font-semibold hover:underline cursor-pointer">View All</Link>
                     </div>
                     <div className="border border-slate-100 rounded-xl overflow-hidden">
                       <table className="w-full text-xs text-left border-collapse">
@@ -824,7 +824,7 @@ export default function ClientsPage() {
               </button>
               {selectedClient.status === "Registered" && (
                 <Link
-                  href="/dashboard/admin/transactions"
+                  href={`/dashboard/admin/transactions?client_id=${encodeURIComponent(selectedClient.id)}`}
                   className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition text-center"
                 >
                   View transactions

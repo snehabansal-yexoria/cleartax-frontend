@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { DataTable } from "../../_console/components/DataTable";
 import { formatNumber } from "../../_console/lib/format";
 import { Badge, Card, EmptyState, Field, FilterBar, PageHeader, Presets, SearchField, SelectField } from "../../_console/components/ui";
-import { daysAgoIso, toAuditEvent, useAuditFeed } from "../../_console/lib/auditFeed";
+import { auditFilters, daysAgoIso, roleLabel, toAuditEvent, useAuditFacets, useAuditFeed, useDebouncedValue } from "../../_console/lib/auditFeed";
 import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
 import { SAMPLE_AUDIT as SAMPLE_ROWS, type AuditEvent, type AuditKind } from "../../_console/lib/workspaceData";
 
@@ -51,26 +51,46 @@ export default function SuperAdminAuditPage() {
     if (range === "custom") return from ? new Date(`${from}T00:00:00`).toISOString().replace(/\.\d{3}Z$/, "Z") : daysAgoIso(400);
     return daysAgoIso(MAX_DAYS[range]);
   }, [range, from]);
-  const feed = useAuditFeed(feedFrom);
+  // Custom "to" is inclusive: send midnight of the following day.
+  const feedTo = useMemo(() => {
+    if (range !== "custom" || !to) return undefined;
+    const end = new Date(`${to}T00:00:00`);
+    end.setDate(end.getDate() + 1);
+    return end.toISOString().replace(/\.\d{3}Z$/, "Z");
+  }, [range, to]);
+  const debouncedQuery = useDebouncedValue(query, 300);
+  // Every filter runs in Go, so the total and paging cover all matches.
+  const scope = auditFilters({ to: feedTo });
+  const filters = auditFilters({ ...scope, q: debouncedQuery, org_id: org, actor_role: role });
+  const feed = useAuditFeed(feedFrom, filters);
+  const facets = useAuditFacets(feedFrom, scope);
+  const filterKey = `${feedFrom}|${new URLSearchParams(filters)}`;
   const realRows = useMemo(() => (feed.data ?? []).map((item) => toAuditEvent(item, today)), [feed.data, today]);
-  const useSample = SHOW_SAMPLE_DATA && !feed.isLoading && (Boolean(feed.error) || realRows.length === 0);
+  const anyFilter = Boolean(debouncedQuery.trim()) || org !== "all" || role !== "all";
+  const useSample = SHOW_SAMPLE_DATA && !feed.isLoading && !anyFilter && (Boolean(feed.error) || realRows.length === 0);
   const SAMPLE_AUDIT = useSample ? SAMPLE_ROWS : realRows;
 
-  const orgs = useMemo(() => [...new Set(SAMPLE_AUDIT.map((event) => event.org))].sort(), [SAMPLE_AUDIT]);
-  const roles = useMemo(() => [...new Set(SAMPLE_AUDIT.map((event) => event.role).filter((value) => value !== "—"))].sort(), [SAMPLE_AUDIT]);
+  const orgOptions = useSample
+    ? [...new Set(SAMPLE_ROWS.map((event) => event.org))].sort().map((value) => ({ value, label: value }))
+    : (facets.data?.orgs ?? []);
+  const roleOptions = useSample
+    ? [...new Set(SAMPLE_ROWS.map((event) => event.role).filter((value) => value !== "—"))].sort().map((value) => ({ value, label: value }))
+    : (facets.data?.roles ?? []).map((option) => ({ value: option.value, label: roleLabel(option.value) }));
 
-  const inRange = SAMPLE_AUDIT.filter((event) => {
-    if (range !== "custom") return event.daysAgo <= MAX_DAYS[range];
-    const day = eventDay(event, today);
-    return (!from || day >= from) && (!to || day <= to);
-  });
-  const visible = inRange.filter((event) => {
-    const needle = query.trim().toLowerCase();
-    if (needle && !`${event.what} ${event.who} ${event.before} ${event.after} ${event.org}`.toLowerCase().includes(needle)) return false;
-    if (org !== "all" && event.org !== org) return false;
-    if (role !== "all" && event.role !== role) return false;
-    return true;
-  });
+  // Sample rows are filtered here; real rows already arrive filtered.
+  const visible = !useSample
+    ? SAMPLE_AUDIT
+    : SAMPLE_AUDIT.filter((event) => {
+        if (range !== "custom" ? event.daysAgo > MAX_DAYS[range] : (() => {
+          const day = eventDay(event, today);
+          return (from && day < from) || (to && day > to);
+        })()) return false;
+        const needle = query.trim().toLowerCase();
+        if (needle && !`${event.what} ${event.who} ${event.before} ${event.after} ${event.org}`.toLowerCase().includes(needle)) return false;
+        if (org !== "all" && event.org !== org) return false;
+        if (role !== "all" && event.role !== role) return false;
+        return true;
+      });
 
   return (
     <>
@@ -102,12 +122,13 @@ export default function SuperAdminAuditPage() {
           </>
         ) : null}
         <SearchField id="au-q" value={query} onChange={setQuery} placeholder="Record, value, email" />
-        <SelectField id="au-o" label="Organisation" value={org} onChange={setOrg} options={[{ value: "all", label: "All organisations" }, ...orgs.map((value) => ({ value, label: value }))]} />
-        <SelectField id="au-r" label="Role" value={role} onChange={setRole} options={[{ value: "all", label: "All roles" }, ...roles.map((value) => ({ value, label: value }))]} />
+        <SelectField id="au-o" label="Organisation" value={org} onChange={setOrg} options={[{ value: "all", label: "All organisations" }, ...orgOptions]} />
+        <SelectField id="au-r" label="Role" value={role} onChange={setRole} options={[{ value: "all", label: "All roles" }, ...roleOptions]} />
       </FilterBar>
 
       <Card flush>
         <DataTable<AuditEvent>
+          key={filterKey}
           caption="Audit log"
           rows={visible}
           rowKey={(event) => event.id}
@@ -115,7 +136,7 @@ export default function SuperAdminAuditPage() {
           footer={
             useSample
               ? `${visible.length} events · logs kept for 7 years`
-              : `${formatNumber(visible.length)} shown · ${formatNumber(SAMPLE_AUDIT.length)} of ${formatNumber(feed.total ?? SAMPLE_AUDIT.length)} events loaded · logs kept for 7 years`
+              : `${formatNumber(feed.total ?? visible.length)} matching events · ${formatNumber(visible.length)} loaded · logs kept for 7 years`
           }
           empty={<EmptyState title={feed.isLoading ? "Loading events…" : feed.error ? feed.error.message : "No events match these filters"} />}
           columns={[

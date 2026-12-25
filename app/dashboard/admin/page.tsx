@@ -59,15 +59,8 @@ export default function AdminPage() {
   const [orgTotals, setOrgTotals] = useState<{ properties: number; entities: number; documents: number } | null>(null);
 
   // Toast System State
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [toasts] = useState<ToastMessage[]>([]);
 
-  const addToast = (title: string, desc: string, type: "success" | "info" = "success") => {
-    const id = Math.random().toString(36).substring(2, 9);
-    setToasts((current) => [...current, { id, title, desc, type }]);
-    setTimeout(() => {
-      setToasts((current) => current.filter((t) => t.id !== id));
-    }, 4000);
-  };
 
   // Date range filter: presets or a custom from/to
   const [rangeId, setRangeId] = useState<RangeId>("fy");

@@ -160,12 +160,17 @@ export function useAccountants() {
  * Everything the report pages compute from: clients, entities, properties,
  * and (when a window is given) the transactions dated inside it.
  */
-export function useReportData(window?: { from: string; to: string } | null, need: { transactions?: boolean } = {}) {
+export function useReportData(
+  window?: { from: string; to: string } | null,
+  need: { transactions?: boolean; clientId?: string } = {},
+) {
   const clients = useOrgResource<Page<ReportClient>>(`/reports/clients`);
   const entities = useOrgResource<Page<ReportEntity>>(`/reports/entities?${ALL}`);
   const properties = useOrgResource<Page<ReportProperty>>(`/reports/properties?${ALL}`);
   const txPath = need.transactions
-    ? `/reports/transactions?${ALL}${window ? `&from=${window.from}&to=${window.to}` : ""}`
+    ? `/reports/transactions?${ALL}${window ? `&from=${window.from}&to=${window.to}` : ""}${
+        need.clientId ? `&client=${encodeURIComponent(need.clientId)}` : ""
+      }`
     : null;
   const transactions = useOrgResource<Page<ReportTransaction>>(txPath);
   const accountants = useAccountants();

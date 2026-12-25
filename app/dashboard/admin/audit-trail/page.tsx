@@ -7,7 +7,7 @@ import { DateRangeFilter, useDateRange } from "../../_console/components/DateRan
 import { ExportMenu } from "../../_console/components/ExportMenu";
 import { Avatar, Badge, Card, EmptyState, FilterBar, PageHeader, SearchField, SelectField, type Tone } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
-import { changePairs, useAuditFeed, type ApiAuditItem } from "../../_console/lib/auditFeed";
+import { auditFilters, changePairs, useAuditFacets, useAuditFeed, useDebouncedValue, type ApiAuditItem } from "../../_console/lib/auditFeed";
 import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
 
 // ============================================================================
@@ -157,7 +157,6 @@ function shortenIds(text: string) {
   return text.replace(UUID_RE, (id) => `${id.slice(0, 8)}…`).replace(/\b[A-Za-z0-9_-]{24,}\b/g, (id) => `${id.slice(0, 8)}…`);
 }
 
-const AUDIT_EXTRA = { exclude_auth: "true" };
 
 /** Map a GET /audit-logs row to the activity table's row. */
 function toActivityRow(item: ApiAuditItem): ActivityRow {
@@ -234,16 +233,32 @@ export default function AuditTrailReportPage() {
   const [action, setAction] = useState("all");
 
   const feedFrom = range.range.from.toISOString().replace(/\.\d{3}Z$/, "Z");
-  const feed = useAuditFeed(feedFrom, AUDIT_EXTRA);
-  const realRows = useMemo(() => (feed.data ?? []).filter((item) => !/^(login\.|password\.)/.test(item.event_type)).map(toActivityRow), [feed.data]);
-  const useSample = SHOW_SAMPLE_DATA && !feed.isLoading && (Boolean(feed.error) || realRows.length === 0);
+  const feedTo = useMemo(() => {
+    const end = new Date(range.range.to);
+    end.setHours(0, 0, 0, 0);
+    end.setDate(end.getDate() + 1);
+    return end.toISOString().replace(/\.\d{3}Z$/, "Z");
+  }, [range.range.to]);
+  const debouncedQuery = useDebouncedValue(query, 300);
+  // Every filter runs in Go, so the total and paging cover all matches.
+  const scope = auditFilters({ exclude_auth: "true", to: feedTo });
+  const filters = auditFilters({ ...scope, q: debouncedQuery, actor_id: person, client_id: client, action_label: action });
+  const feed = useAuditFeed(feedFrom, filters);
+  const facets = useAuditFacets(feedFrom, scope);
+  const filterKey = `${feedFrom}|${new URLSearchParams(filters)}`;
+  const realRows = useMemo(() => (feed.data ?? []).map(toActivityRow), [feed.data]);
+  const anyFilter = Boolean(debouncedQuery.trim()) || person !== "all" || client !== "all" || action !== "all";
+  const useSample = SHOW_SAMPLE_DATA && !feed.isLoading && !anyFilter && (Boolean(feed.error) || realRows.length === 0);
   const DEFAULT_ACTIVITIES = useSample ? SAMPLE_ACTIVITIES : realRows;
 
-  const people = [...new Set(DEFAULT_ACTIVITIES.map((a) => a.doneByName))];
-  const clients = [...new Set(DEFAULT_ACTIVITIES.map((a) => a.client))];
-  const actions = [...new Set(DEFAULT_ACTIVITIES.map((a) => a.action))];
+  const uniq = (values: string[]) => [...new Set(values)].map((value) => ({ value, label: value }));
+  const people = useSample ? uniq(SAMPLE_ACTIVITIES.map((a) => a.doneByName)) : (facets.data?.actors ?? []);
+  const clients = useSample ? uniq(SAMPLE_ACTIVITIES.map((a) => a.client)) : (facets.data?.clients ?? []);
+  const actions = useSample ? uniq(SAMPLE_ACTIVITIES.map((a) => a.action)) : (facets.data?.actions ?? []);
 
+  // Sample rows are filtered here; real rows already arrive filtered.
   const visible = useMemo(() => {
+    if (!useSample) return DEFAULT_ACTIVITIES;
     const needle = query.trim().toLowerCase();
     const start = range.range.from.getTime();
     const end = range.range.to.getTime() + 86_400_000 - 1;
@@ -256,7 +271,7 @@ export default function AuditTrailReportPage() {
       if (needle && !`${a.record} ${a.changes.map((c) => c.text).join("")}`.toLowerCase().includes(needle)) return false;
       return true;
     });
-  }, [DEFAULT_ACTIVITIES, query, person, client, action, range.range.from, range.range.to]);
+  }, [useSample, DEFAULT_ACTIVITIES, query, person, client, action, range.range.from, range.range.to]);
 
   const filtersOn = query || person !== "all" || client !== "all" || action !== "all";
 
@@ -304,9 +319,9 @@ export default function AuditTrailReportPage() {
       >
         <DateRangeFilter state={range} label="Period" idPrefix="au" />
         <SearchField id="au-q" value={query} onChange={setQuery} placeholder="Record or change" />
-        <SelectField id="au-person" label="Done by" value={person} onChange={setPerson} options={[{ value: "all", label: "Everyone" }, ...people.map((value) => ({ value, label: value }))]} />
-        <SelectField id="au-client" label="Client" value={client} onChange={setClient} options={[{ value: "all", label: "All clients" }, ...clients.map((value) => ({ value, label: value }))]} />
-        <SelectField id="au-action" label="Action" value={action} onChange={setAction} options={[{ value: "all", label: "All actions" }, ...actions.map((value) => ({ value, label: value }))]} />
+        <SelectField id="au-person" label="Done by" value={person} onChange={setPerson} options={[{ value: "all", label: "Everyone" }, ...people]} />
+        <SelectField id="au-client" label="Client" value={client} onChange={setClient} options={[{ value: "all", label: "All clients" }, ...clients]} />
+        <SelectField id="au-action" label="Action" value={action} onChange={setAction} options={[{ value: "all", label: "All actions" }, ...actions]} />
       </FilterBar>
 
       <Card
@@ -315,10 +330,11 @@ export default function AuditTrailReportPage() {
         meta={
           useSample
             ? `${formatNumber(visible.length)} of ${formatNumber(DEFAULT_ACTIVITIES.length)} entries`
-            : `${formatNumber(visible.length)} shown · ${formatNumber(DEFAULT_ACTIVITIES.length)} of ${formatNumber(feed.total ?? DEFAULT_ACTIVITIES.length)} entries loaded`
+            : `${formatNumber(feed.total ?? visible.length)} matching entries · ${formatNumber(visible.length)} loaded`
         }
       >
         <DataTable<ActivityRow>
+          key={filterKey}
           caption="Audit trail"
           rows={visible}
           rowKey={(a) => a.id ?? `${a.timestamp}-${a.record}`}

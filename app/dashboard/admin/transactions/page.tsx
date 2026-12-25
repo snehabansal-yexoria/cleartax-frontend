@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import ConsoleScope from "../_components/ConsoleScope";
 import { DataTable } from "../../_console/components/DataTable";
 import { DateRangeFilter, isoDay, useDateRange } from "../../_console/components/DateRange";
@@ -14,6 +15,26 @@ const SOURCE_TONE: Record<TxSource, "blue" | "purple" | "gray" | "teal"> = { Doc
 const STATEMENTS_COLOR = "#0f7b6c";
 
 export default function TransactionsReportPage() {
+  // useSearchParams needs a Suspense boundary in the App Router.
+  return (
+    <Suspense fallback={null}>
+      <TransactionsReport />
+    </Suspense>
+  );
+}
+
+function TransactionsReport() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  // ?client_id=<users.id> scopes the list to one client (from the Clients page).
+  const clientId = searchParams.get("client_id")?.trim() || "";
+  const clearClient = () => {
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("client_id");
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname);
+  };
   const range = useDateRange("fy");
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | "Income" | "Expense">("all");
@@ -23,7 +44,7 @@ export default function TransactionsReportPage() {
 
   const from = isoDay(range.range.from);
   const to = isoDay(range.range.to);
-  const report = useReportData({ from, to }, { transactions: true });
+  const report = useReportData({ from, to }, { transactions: true, clientId: clientId || undefined });
   const { transactions, accountants, error } = report;
   const summary = useTransactionsSummary({ from, to });
   const isLoading = report.isLoading;
@@ -32,6 +53,10 @@ export default function TransactionsReportPage() {
     summary.reload();
   };
   const inRange = useMemo(() => transactions.filter((t) => t.date >= from && t.date <= to), [transactions, from, to]);
+
+  const clientName = clientId
+    ? report.clients.find((c) => c.id === clientId)?.name ?? transactions.find((t) => t.clientId === clientId)?.client ?? "Selected client"
+    : "";
 
   const reviewed = inRange.filter((t) => t.reviewed);
   const toReview = inRange.length - reviewed.length;
@@ -69,12 +94,12 @@ export default function TransactionsReportPage() {
     <ConsoleScope>
       <PageHeader
         title="Transactions"
-        subtitle={`${formatNumber(inRange.length)} transactions · ${range.range.label}`}
+        subtitle={`${formatNumber(inRange.length)} transactions · ${clientId ? `${clientName} · ` : ""}${range.range.label}`}
         actions={
           <ExportMenu<ReportTransaction>
             build={() => ({
-              title: `Transactions · ${range.range.label}`,
-              filename: "transactions",
+              title: `Transactions · ${clientId ? `${clientName} · ` : ""}${range.range.label}`,
+              filename: clientId ? `transactions-${clientName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "transactions",
               columns: [
                 { header: "Date", value: (t) => t.date },
                 { header: "Client", value: (t) => t.client },
@@ -96,6 +121,23 @@ export default function TransactionsReportPage() {
 
       <FilterBar>
         <DateRangeFilter state={range} label="Period" idPrefix="tx" />
+        {clientId ? (
+          <span
+            className="cpc-btn cpc-btn-sm"
+            style={{ display: "inline-flex", alignItems: "center", gap: "0.4em", cursor: "default" }}
+          >
+            Client: <strong>{clientName}</strong>
+            <button
+              type="button"
+              aria-label={`Remove client filter ${clientName}`}
+              title="Show all clients"
+              onClick={clearClient}
+              style={{ background: "none", border: 0, padding: 0, cursor: "pointer", fontSize: "1.1em", lineHeight: 1 }}
+            >
+              ×
+            </button>
+          </span>
+        ) : null}
       </FilterBar>
 
       <KpiGrid>
@@ -124,7 +166,7 @@ export default function TransactionsReportPage() {
           />
         </Card>
 
-        <Card title="Bank statements reconciled" meta={`By accountant · highest first · ${range.range.label}`}>
+        <Card title="Bank statements reconciled" meta={`By accountant · highest first · ${range.range.label}${clientId ? " · all clients" : ""}`}>
           <BarList loading={isLoading}
             labelWidth="9em"
             color={STATEMENTS_COLOR}
