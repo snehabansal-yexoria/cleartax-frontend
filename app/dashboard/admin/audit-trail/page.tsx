@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import ConsoleScope from "../_components/ConsoleScope";
 import { DataTable } from "../../_console/components/DataTable";
 import { DateRangeFilter, useDateRange } from "../../_console/components/DateRange";
 import { ExportMenu } from "../../_console/components/ExportMenu";
 import { Avatar, Badge, Card, EmptyState, FilterBar, PageHeader, SearchField, SelectField, type Tone } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
-import { auditFilters, changePairs, useAuditFacets, useAuditFeed, useDebouncedValue, type ApiAuditItem } from "../../_console/lib/auditFeed";
+import { exportRows, type ExportFormat, type ExportRequest } from "../../_console/lib/export";
+import { AUDIT_EXPORT_MAX, auditFilters, changePairs, fetchAllAuditItems, useAuditFacets, useAuditFeed, useDebouncedValue, type ApiAuditItem } from "../../_console/lib/auditFeed";
 import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
 
 // ============================================================================
@@ -273,6 +274,63 @@ export default function AuditTrailReportPage() {
     });
   }, [useSample, DEFAULT_ACTIVITIES, query, person, client, action, range.range.from, range.range.to]);
 
+  // Export pulls every matching entry (not just the loaded pages) through
+  // the cursor, with progress and a cancel.
+  const [exportState, setExportState] = useState<{ loaded: number; total: number | null } | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+  const exportAbort = useRef<AbortController | null>(null);
+
+  const exportRequest = (rows: ActivityRow[]): ExportRequest<ActivityRow> => ({
+    title: "Audit trail",
+    filename: "audit-trail",
+    columns: [
+      { header: "Time", value: (a) => a.timestamp },
+      { header: "Action", value: (a) => a.action },
+      { header: "Done by", value: (a) => a.doneByName },
+      { header: "Client", value: (a) => a.client },
+      { header: "Record", value: (a) => a.record },
+      { header: "Changes", value: (a) => a.changes.map((c) => c.text).join("") },
+    ],
+    rows,
+  });
+
+  async function exportAll(format: ExportFormat) {
+    if (useSample) {
+      exportRows(format, exportRequest(visible));
+      return;
+    }
+    exportAbort.current?.abort();
+    const controller = new AbortController();
+    exportAbort.current = controller;
+    setExportNote(null);
+    setExportState({ loaded: 0, total: feed.total });
+    try {
+      const result = await fetchAllAuditItems(feedFrom, filters, {
+        signal: controller.signal,
+        onProgress: (loaded, total) => setExportState({ loaded, total }),
+      });
+      if (controller.signal.aborted) return;
+      exportRows(format, exportRequest(result.items.map(toActivityRow)));
+      if (result.truncated) {
+        setExportNote(`Export stopped at the ${formatNumber(AUDIT_EXPORT_MAX)}-entry limit${result.total != null ? ` (${formatNumber(result.total)} match)` : ""}. Narrow the period or filters to export the rest.`);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setExportNote(`Export failed: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      if (exportAbort.current === controller) {
+        exportAbort.current = null;
+        setExportState(null);
+      }
+    }
+  }
+
+  function cancelExport() {
+    exportAbort.current?.abort();
+    exportAbort.current = null;
+    setExportState(null);
+    setExportNote("Export cancelled.");
+  }
+
   const filtersOn = query || person !== "all" || client !== "all" || action !== "all";
 
   return (
@@ -281,23 +339,30 @@ export default function AuditTrailReportPage() {
         title="Audit trail"
         subtitle="Every add, edit and delete in your organisation, with who did it and what changed."
         actions={
-          <ExportMenu<ActivityRow>
-            build={() => ({
-              title: "Audit trail",
-              filename: "audit-trail",
-              columns: [
-                { header: "Time", value: (a) => a.timestamp },
-                { header: "Action", value: (a) => a.action },
-                { header: "Done by", value: (a) => a.doneByName },
-                { header: "Client", value: (a) => a.client },
-                { header: "Record", value: (a) => a.record },
-                { header: "Changes", value: (a) => a.changes.map((c) => c.text).join("") },
-              ],
-              rows: visible,
-            })}
-          />
+          exportState ? (
+            <div style={{ display: "flex", alignItems: "center", gap: "0.6em", flexWrap: "wrap" }} role="status" aria-live="polite">
+              <span className="cpc-small cpc-muted">
+                Preparing export… {formatNumber(exportState.loaded)}
+                {exportState.total != null ? ` of ${formatNumber(Math.min(exportState.total, AUDIT_EXPORT_MAX))}` : ""} entries
+              </span>
+              <button type="button" className="cpc-btn cpc-btn-sm" onClick={cancelExport}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <ExportMenu<ActivityRow> build={() => exportRequest(visible)} onSelect={(format) => void exportAll(format)} />
+          )
         }
       />
+
+      {exportNote ? (
+        <p className="cpc-small cpc-muted" role="status" style={{ margin: "0 0 0.75rem" }}>
+          {exportNote}{" "}
+          <button type="button" className="cpc-btn cpc-btn-sm" onClick={() => setExportNote(null)}>
+            Dismiss
+          </button>
+        </p>
+      ) : null}
 
       <FilterBar
         end={

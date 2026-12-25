@@ -184,6 +184,46 @@ export function useAuditFeed(fromIso: string, extra: Record<string, string> = {}
   };
 }
 
+/** Most rows one export will pull; past this the export says it was cut short. */
+export const AUDIT_EXPORT_MAX = 50_000;
+
+/**
+ * Every entry matching the same server-side filters as the feed, following
+ * the cursor a page at a time (the server caps a page at 200). `onProgress`
+ * reports rows so far; `signal` stops between pages. `truncated` is true when
+ * AUDIT_EXPORT_MAX was hit with more entries left.
+ */
+export async function fetchAllAuditItems(
+  fromIso: string,
+  extra: Record<string, string>,
+  opts: { signal?: AbortSignal; onProgress?: (loaded: number, total: number | null) => void; max?: number } = {},
+): Promise<{ items: ApiAuditItem[]; total: number | null; truncated: boolean }> {
+  const max = opts.max ?? AUDIT_EXPORT_MAX;
+  const items: ApiAuditItem[] = [];
+  let total: number | null = null;
+  let cursor: string | null = null;
+  let first = true;
+  while (first || cursor) {
+    if (opts.signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), from: fromIso, ...extra });
+    if (first) params.set("with_total", "true");
+    if (cursor) params.set("cursor", cursor);
+    const page: ApiAuditPage = await apiGet<ApiAuditPage>(`/api/audit-logs?${params}`, "Export audit log");
+    if (first) total = page.total ?? null;
+    first = false;
+    items.push(...page.items);
+    // An empty page or a repeated cursor would loop forever; stop instead.
+    const next: string | null = page.items.length === 0 || page.next_cursor === cursor ? null : page.next_cursor;
+    cursor = next;
+    if (items.length >= max) {
+      return { items: items.slice(0, max), total, truncated: Boolean(cursor) || items.length > max };
+    }
+    opts.onProgress?.(items.length, total);
+  }
+  if (opts.signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
+  return { items, total, truncated: false };
+}
+
 /** Midnight N days ago, as an RFC3339 string without milliseconds. */
 export function daysAgoIso(days: number, now = new Date()) {
   const d = new Date(now);

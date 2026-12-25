@@ -56,6 +56,9 @@ export default function AdminPage() {
   const [invitedUsers, setInvitedUsers] = useState<InvitedUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   // Real org totals from GET /api/orgs/{orgId}/metrics (platformmetrics).
+  // Client account status, from GET /api/orgs/{orgId}/users (the same source
+  // the Clients page uses): "invited" = pending invite, "active" = registered.
+  const [clientStatusCounts, setClientStatusCounts] = useState<{ active: number; pending: number } | null>(null);
   const [orgTotals, setOrgTotals] = useState<{ properties: number; entities: number; documents: number } | null>(null);
 
   // Toast System State
@@ -127,6 +130,17 @@ export default function AdminPage() {
               .then((res) => (res.ok ? res.json() : null))
               .then((metrics) => {
                 if (metrics) setOrgTotals({ properties: metrics.properties, entities: metrics.entities, documents: metrics.documents });
+              })
+              .catch(() => undefined);
+            fetch(`/api/orgs/${encodeURIComponent(orgId)}/users`, { headers: { Authorization: `Bearer ${token}` } })
+              .then((res) => (res.ok ? res.json() : null))
+              .then((body: { items?: { role: string; status: string }[] } | null) => {
+                if (!body?.items) return;
+                const clients = body.items.filter((u) => u.role === "client");
+                setClientStatusCounts({
+                  active: clients.filter((u) => u.status === "active").length,
+                  pending: clients.filter((u) => u.status === "invited").length,
+                });
               })
               .catch(() => undefined);
           }
@@ -524,7 +538,12 @@ export default function AdminPage() {
 
           <article className="admin-stat-card">
             <h3 className="stat-card-kicker">ACTIVE CLIENTS</h3>
-            <strong className="stat-card-value">{activeStats.clients || clientCount}</strong>
+            <strong className="stat-card-value">{clientStatusCounts ? clientStatusCounts.active : "—"}</strong>
+            {clientStatusCounts && (
+              <p className="stat-card-trend">
+                <span className="trend-period">{clientStatusCounts.active} active · {clientStatusCounts.pending} pending invite</span>
+              </p>
+            )}
           </article>
 
         </section>
@@ -605,7 +624,7 @@ export default function AdminPage() {
               <div className="snapshot-row">
                 <span className="snapshot-label">Clients</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">{activeStats.clients || clientCount}</span>
+                  <span className="snapshot-count">{clientStatusCounts ? clientStatusCounts.active : activeStats.clients || clientCount}</span>
                   <span className="snapshot-subtext">registered</span>
                 </div>
               </div>

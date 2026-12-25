@@ -102,6 +102,13 @@ interface Toast {
   type: "success" | "info" | "error";
 }
 
+function accountantFields(name: string | null) {
+  const trimmed = name?.trim();
+  return trimmed
+    ? { accountant: trimmed, accountantAvatar: initialsOf(trimmed, ""), accountantBg: "bg-blue-100 text-blue-800" }
+    : { accountant: "Unassigned", accountantAvatar: "", accountantBg: "" };
+}
+
 export default function ClientsPage() {
   const [clients, setClients] = useState<ClientData[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -175,9 +182,7 @@ export default function ClientsPage() {
           email: c.email,
           status: members.get(c.email.toLowerCase())?.status === "invited" ? "Pending" : "Registered",
           userId: members.get(c.email.toLowerCase())?.id ?? c.id,
-          accountant: c.accountant || "Unassigned",
-          accountantAvatar: c.accountant ? initialsOf(c.accountant, "") : "",
-          accountantBg: c.accountant ? "bg-blue-100 text-blue-800" : "",
+          ...accountantFields(c.accountant || members.get(c.email.toLowerCase())?.assigned_accountant_name || null),
           properties: c.properties,
           entities: c.entities,
           transactions: c.transactions,
@@ -203,7 +208,9 @@ export default function ClientsPage() {
                 status: "Pending",
                 userId: members.get(u.email.toLowerCase())?.id ?? null,
                 invitedBy: u.invitedByEmail || undefined,
-                accountant: "—",
+                // Invitees are already org members (status "invited"), so the
+                // users list carries their assigned accountant.
+                ...accountantFields(members.get(u.email.toLowerCase())?.assigned_accountant_name ?? null),
                 properties: "—",
                 entities: "—",
                 transactions: "—",
@@ -611,7 +618,7 @@ export default function ClientsPage() {
                       </span>
                     </td>
                     <td className="py-3 px-6">
-                      {client.status === "Pending" ? (
+                      {client.status === "Pending" && client.accountant === "Unassigned" ? (
                         <span className="text-slate-400 font-sans">—</span>
                       ) : (
                         <div className="flex items-center gap-2">
@@ -706,7 +713,7 @@ export default function ClientsPage() {
                   </div>
                   <div>
                     <span className="text-[11px] font-semibold text-slate-400 block">Assigned Accountant</span>
-                    {selectedClient.status === "Pending" ? (
+                    {selectedClient.status === "Pending" && selectedClient.accountant === "Unassigned" ? (
                       <span className="text-xs font-semibold text-slate-500 block mt-1.5">—</span>
                     ) : (
                       <div className="flex items-center gap-1.5 mt-1">

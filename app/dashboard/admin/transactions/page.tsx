@@ -61,17 +61,14 @@ function TransactionsReport() {
   const reviewed = inRange.filter((t) => t.reviewed);
   const toReview = inRange.length - reviewed.length;
 
-  // Category breakdown covers reviewed transactions only.
-  const categories = useMemo(() => {
-    const totals = new Map<string, { amount: number; count: number; kind: string }>();
-    for (const t of reviewed) {
-      const row = totals.get(t.category) ?? { amount: 0, count: 0, kind: t.kind };
-      row.amount += t.amount;
-      row.count += 1;
-      totals.set(t.category, row);
-    }
-    return [...totals.entries()].sort((a, b) => b[1].amount - a[1].amount);
-  }, [reviewed]);
+  // Category breakdown comes from the API (Go categoryTotals), the same
+  // definition the Portfolio report uses: reviewed, ex-GST, a part-personal
+  // expense at its business share only. Summing the listed rows would not
+  // match — they are gross and carry the parent's full amount.
+  const categories = useMemo(
+    () => (report.transactionCategories ?? []).map((c) => [c.category, c] as const),
+    [report.transactionCategories],
+  );
 
   const reconciled = summary.data?.reconciled ?? [];
 
@@ -147,7 +144,7 @@ function TransactionsReport() {
       </KpiGrid>
 
       <div className="cpc-grid-2">
-        <Card title="Category breakdown" meta="Reviewed transactions only">
+        <Card title="Category breakdown" meta="Reviewed transactions only · ex-GST">
           <BarList loading={isLoading}
             labelWidth="10em"
             limit={6}

@@ -165,7 +165,7 @@ export default function WorkspaceDataSettingsPage() {
               id: "changed",
               header: "Last changed",
               cell: (value) => <span className="cpc-small cpc-num">{formatDateTime(value.changedAt)}</span>,
-              sortValue: (value) => value.changedAt,
+              sortValue: (value) => value.changedAt ?? "",
             },
             { id: "by", header: "Changed by", cell: (value) => <span className="cpc-muted">{value.changedBy}</span>, sortValue: (value) => value.changedBy },
           ]}

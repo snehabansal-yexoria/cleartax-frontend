@@ -10,7 +10,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 
 async function loadAvatar(): Promise<string | null> {
   try {
-    const data = await apiGet<{ url: string }>("/api/users/me/avatar");
+    const data = await apiGet<{ url: string | null }>("/api/users/me/avatar");
     return data?.url ?? null;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;

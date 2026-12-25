@@ -121,7 +121,7 @@ export default function SuperAdminAdminsPage() {
                   { header: "Organisation", value: (a: InvitedUser) => a.organizationName },
                   { header: "Admin since", value: (a: InvitedUser) => formatDate(a.createdAt) },
                   { header: "MFA", value: (a: InvitedUser) => (adminAuth(a) ? (adminAuth(a)?.mfa ? "On" : "Off") : "") },
-                  { header: "Phone", value: (a: InvitedUser) => adminAuth(a)?.phone ?? "" },
+                  { header: "Phone", value: (a: InvitedUser) => adminAuth(a)?.phone || "Not provided" },
                   { header: "Last login", value: (a: InvitedUser) => formatDate(adminAuth(a)?.lastLogin) },
                 ],
                 rows: visible,
@@ -139,7 +139,7 @@ export default function SuperAdminAdminsPage() {
       {actionMessage ? <Notice tone={actionMessage.tone} title={actionMessage.text} /> : null}
 
       <KpiGrid>
-        <Kpi label="Admins" loading={loading} value={formatNumber(list.length)} hint="one per organisation" />
+        <Kpi label="Admins" loading={loading} value={formatNumber(list.length)} hint={`across ${formatNumber(new Set(list.map((a) => orgFor(a)?.id ?? a.organizationName.trim().toLowerCase()).filter(Boolean)).size)} organisations`} />
         <Kpi label="Organisations without an admin" loading={loading} value={formatNumber(withoutAdmin)} hint={`of ${formatNumber(rows.length)} organisations`} />
         <Kpi
           label="Changed this year"
@@ -237,7 +237,7 @@ export default function SuperAdminAdminsPage() {
               header: "Phone",
               cell: (a) => {
                 const phone = adminAuth(a)?.phone;
-                return phone ? <span className="cpc-small">{phone}</span> : <span className="cpc-muted">—</span>;
+                return phone ? <span className="cpc-small">{phone}</span> : <span className="cpc-muted">Not provided</span>;
               },
               sortValue: (a) => adminAuth(a)?.phone ?? "",
             },

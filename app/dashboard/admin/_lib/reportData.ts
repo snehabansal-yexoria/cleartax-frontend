@@ -128,6 +128,10 @@ type Page<T> = { items: T[]; total: number };
 
 const ALL = "limit=5000";
 
+/** Category totals as GET /reports/portfolio and /reports/transactions return them:
+ * leaf grain, reviewed only, ex-GST, by invoice date (Go categoryTotals). */
+export type ReportCategoryTotal = { category: string; kind: "Income" | "Expense"; amount: number; count: number };
+
 /** The signed-in admin's organisation id (undefined while loading). */
 export function useOrgId() {
   const me = useCurrentUser();
@@ -172,7 +176,7 @@ export function useReportData(
         need.clientId ? `&client=${encodeURIComponent(need.clientId)}` : ""
       }`
     : null;
-  const transactions = useOrgResource<Page<ReportTransaction>>(txPath);
+  const transactions = useOrgResource<Page<ReportTransaction> & { categories?: ReportCategoryTotal[] }>(txPath);
   const accountants = useAccountants();
 
   const parts = [clients, entities, properties, accountants, ...(txPath ? [transactions] : [])];
@@ -185,6 +189,8 @@ export function useReportData(
       entities: entities.data?.items ?? [],
       properties: properties.data?.items ?? [],
       transactions: transactions.data?.items ?? [],
+      /** null until a Go build that serves it (older builds omit the field). */
+      transactionCategories: transactions.data?.categories ?? null,
       accountants: accountantNames(accountants.accountants, clients.data?.items ?? []),
       propertyStatuses: [...new Set((properties.data?.items ?? []).map((p) => p.status).filter(Boolean))].sort(),
       isLoading,

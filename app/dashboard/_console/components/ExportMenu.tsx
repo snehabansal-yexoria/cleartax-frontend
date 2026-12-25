@@ -18,8 +18,11 @@ export function ExportMenu<T>({
   small,
   disabled,
   variant,
+  onSelect,
 }: {
   build: () => ExportRequest<T>;
+  /** Takes over when set: called with the chosen format instead of exporting `build()` at once (for exports that must load data first). */
+  onSelect?: (format: ExportFormat) => void;
   label?: string;
   small?: boolean;
   disabled?: boolean;
@@ -80,7 +83,8 @@ export function ExportMenu<T>({
               role="menuitem"
               onClick={() => {
                 setOpen(false);
-                exportRows(format.id, build());
+                if (onSelect) onSelect(format.id);
+                else exportRows(format.id, build());
               }}
               style={{
                 display: "flex",

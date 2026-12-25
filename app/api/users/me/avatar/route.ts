@@ -1,6 +1,7 @@
 import { proxyCore, readJson } from "@/src/lib/orgAdminProxy";
 
-// GET /api/users/me/avatar → { url } (presigned, 15 min) or 404 when no photo is set.
+// GET /api/users/me/avatar → { url } (presigned, 15 min), or { url: null } when no photo is set.
+// (Older Go builds answer 404 for no photo; ProfilePhoto treats that as null too.)
 export async function GET(req: Request) {
   return proxyCore(req, "GET", "/users/me/avatar", "GET /api/users/me/avatar");
 }

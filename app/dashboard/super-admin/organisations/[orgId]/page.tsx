@@ -321,6 +321,11 @@ export default function SuperAdminOrganisationDetailPage() {
             <EmptyState title="No growth data yet">Monthly client and equity totals appear once the organisation totals API is available.</EmptyState>
           )}
         </Card>
+      </div>
+
+      {/* Full width on its own row: inside the two-up grid the five numeric
+          columns ran past the card on narrower screens and Equity was clipped. */}
+      <div className="cpc-people-table">
         <Card flush title="People" meta="RMs and the accountants under them">
           <DataTable<SampleRm>
             caption="Relationship managers"

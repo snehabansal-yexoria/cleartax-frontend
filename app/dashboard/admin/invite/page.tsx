@@ -1079,8 +1079,54 @@ export default function InviteUserByAdmin() {
                 </div>
               ) : null}
 
-              {/* Table */}
-              <div className="border border-slate-100 rounded-xl overflow-hidden bg-white">
+              {/* Cards below lg, so Resend / Cancel are never cut off */}
+              <div className="lg:hidden flex flex-col gap-3 min-w-0">
+                {isLoadingData ? (
+                  <div className="py-10 text-center text-slate-400 text-sm font-medium">Retrieving active invitations...</div>
+                ) : filteredPendingInvites.length === 0 ? (
+                  <div className="py-10 text-center text-slate-500 font-medium text-[13px]">No pending invites found.</div>
+                ) : (
+                  filteredPendingInvites.map((invite) => (
+                    <div key={invite.id} className="border border-slate-100 rounded-xl bg-white p-4 flex flex-col gap-2 min-w-0">
+                      <div className="flex items-start justify-between gap-3 min-w-0">
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-bold text-slate-900 break-words">{invite.name || "--"}</div>
+                          <div className="text-[13px] font-medium text-slate-600 break-all">{invite.email}</div>
+                        </div>
+                        <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#fef3c7] text-[#d97706] border border-amber-200/50 select-none">
+                          Pending
+                        </span>
+                      </div>
+                      <div className="text-[12.5px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                        <span>{displayRoleText(invite.role)}</span>
+                        <span className="break-all">Invited by {invite.invitedByEmail || "System"}</span>
+                        <span>{invite.createdAt ? formatDateAU(invite.createdAt) : "--"}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={rowBusy === invite.id}
+                          onClick={() => handlePendingAction(invite, "resend")}
+                          className="h-8 px-3 border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-50"
+                        >
+                          Resend
+                        </button>
+                        <button
+                          type="button"
+                          disabled={rowBusy === invite.id}
+                          onClick={() => handlePendingAction(invite, "cancel")}
+                          className="h-8 px-3 border border-red-200 hover:bg-red-50 rounded-lg text-xs font-bold text-red-600 transition cursor-pointer disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Table (lg and up); scrolls sideways rather than clipping */}
+              <div className="hidden lg:block border border-slate-100 rounded-xl overflow-hidden bg-white min-w-0 max-w-full">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
@@ -1133,7 +1179,8 @@ export default function InviteUserByAdmin() {
                                 Pending
                               </span>
                             </td>
-                            <td className="py-4 px-6 text-right whitespace-nowrap">
+                            <td className="py-4 px-6 text-right">
+                              <div className="flex flex-wrap justify-end gap-2">
                               <button
                                 type="button"
                                 disabled={rowBusy === invite.id}
@@ -1146,10 +1193,11 @@ export default function InviteUserByAdmin() {
                                 type="button"
                                 disabled={rowBusy === invite.id}
                                 onClick={() => handlePendingAction(invite, "cancel")}
-                                className="ml-2 h-8 px-3 border border-red-200 hover:bg-red-50 rounded-lg text-xs font-bold text-red-600 transition cursor-pointer disabled:opacity-50"
+                                className="h-8 px-3 border border-red-200 hover:bg-red-50 rounded-lg text-xs font-bold text-red-600 transition cursor-pointer disabled:opacity-50"
                               >
                                 Cancel
                               </button>
+                              </div>
                             </td>
                           </tr>
                         ))
