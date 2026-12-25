@@ -65,6 +65,10 @@ export function resendInvite(orgId: string, userId: string) {
   return apiPost<{ success: boolean; email: string }>(`/api/orgs/${enc(orgId)}/users/${enc(userId)}/resend-invite`, {}, "Resend invite");
 }
 
+export function cancelInvite(orgId: string, userId: string) {
+  return apiPost<{ success: boolean; email: string }>(`/api/orgs/${enc(orgId)}/users/${enc(userId)}/cancel-invite`, {}, "Cancel invite");
+}
+
 export function resetMfa(orgId: string, userId: string, reason = "") {
   return apiPost<{ success: boolean }>(`/api/orgs/${enc(orgId)}/users/${enc(userId)}/mfa-reset`, { reason }, "Reset MFA");
 }

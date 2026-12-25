@@ -6,6 +6,7 @@
  * the console's AuditKind buckets here.
  */
 
+import { useCallback, useMemo, useState } from "react";
 import { apiGet } from "./api";
 import { useResource } from "./useResource";
 import type { AuditEvent, AuditKind } from "./workspaceData";
@@ -27,7 +28,7 @@ export type ApiAuditItem = {
   after: Record<string, unknown> | null;
 };
 
-type ApiAuditPage = { items: ApiAuditItem[]; next_cursor: string | null };
+type ApiAuditPage = { items: ApiAuditItem[]; next_cursor: string | null; total?: number };
 
 const MODULE_LABELS: Record<string, string> = {
   property: "Properties",
@@ -113,26 +114,74 @@ export function toAuditEvent(item: ApiAuditItem, today = new Date()): AuditEvent
   };
 }
 
-const MAX_PAGES = 5; // 5 × 200 rows; optimise later with server-side filtering per page
+const PAGE_SIZE = 200;
 
-/** Load the feed from `fromIso`, following cursors up to MAX_PAGES. */
-export async function loadAuditFeed(fromIso: string, extra: Record<string, string> = {}) {
-  const items: ApiAuditItem[] = [];
-  let cursor: string | null = null;
-  for (let pageNo = 0; pageNo < MAX_PAGES; pageNo++) {
-    const params = new URLSearchParams({ limit: "200", from: fromIso, ...extra });
-    if (cursor) params.set("cursor", cursor);
-    const page: ApiAuditPage = await apiGet<ApiAuditPage>(`/api/audit-logs?${params}`, "Load audit log");
-    items.push(...page.items);
-    cursor = page.next_cursor;
-    if (!cursor) break;
-  }
-  return items;
+export type AuditFeedState = {
+  items: ApiAuditItem[];
+  /** Every entry matching the server-side filters (not just those loaded). */
+  total: number | null;
+  nextCursor: string | null;
+};
+
+/** First page of the feed from `fromIso`, with the true total. */
+export async function loadAuditFeed(fromIso: string, extra: Record<string, string> = {}): Promise<AuditFeedState> {
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE), from: fromIso, with_total: "true", ...extra });
+  const page = await apiGet<ApiAuditPage>(`/api/audit-logs?${params}`, "Load audit log");
+  return { items: page.items, total: page.total ?? null, nextCursor: page.next_cursor };
 }
 
+/**
+ * The audit feed, loaded a page (200 rows) at a time. `loadMore` follows the
+ * server cursor; `total` is the server's match count so the UI never caps
+ * silently.
+ */
 export function useAuditFeed(fromIso: string, extra: Record<string, string> = {}) {
-  const key = `audit-feed:${fromIso}:${new URLSearchParams(extra)}`;
-  return useResource(key, () => loadAuditFeed(fromIso, extra), 60_000);
+  const query = new URLSearchParams(extra).toString();
+  const key = `audit-feed:${fromIso}:${query}`;
+  const first = useResource(key, () => loadAuditFeed(fromIso, extra), 60_000);
+  const [more, setMore] = useState<{ key: string; items: ApiAuditItem[]; nextCursor: string | null } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<Error | null>(null);
+
+  // Extra pages belong to one first page; drop them when it changes.
+  const extraPages = more && more.key === key && first.data ? more : null;
+  const items = useMemo(
+    () => (first.data ? [...first.data.items, ...(extraPages?.items ?? [])] : undefined),
+    [first.data, extraPages],
+  );
+  const nextCursor = extraPages ? extraPages.nextCursor : first.data?.nextCursor ?? null;
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), from: fromIso, cursor: nextCursor, ...extra });
+      const page = await apiGet<ApiAuditPage>(`/api/audit-logs?${params}`, "Load audit log");
+      setMore((prev) => ({
+        key,
+        items: [...(prev && prev.key === key ? prev.items : []), ...page.items],
+        nextCursor: page.next_cursor,
+      }));
+    } catch (error) {
+      setMoreError(error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      setLoadingMore(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextCursor, loadingMore, fromIso, query, key]);
+
+  return {
+    data: items,
+    total: first.data?.total ?? null,
+    hasMore: Boolean(nextCursor),
+    loadMore,
+    loadingMore,
+    moreError,
+    error: first.error,
+    isLoading: first.isLoading,
+    reload: first.reload,
+  };
 }
 
 /** Midnight N days ago, as an RFC3339 string without milliseconds. */

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { DataTable } from "../../_console/components/DataTable";
+import { formatNumber } from "../../_console/lib/format";
 import { Badge, Card, EmptyState, Field, FilterBar, PageHeader, Presets, SearchField, SelectField } from "../../_console/components/ui";
 import { daysAgoIso, toAuditEvent, useAuditFeed } from "../../_console/lib/auditFeed";
 import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
@@ -111,7 +112,11 @@ export default function SuperAdminAuditPage() {
           rows={visible}
           rowKey={(event) => event.id}
           pageSize={20}
-          footer={`${visible.length} events · logs kept for 7 years`}
+          footer={
+            useSample
+              ? `${visible.length} events · logs kept for 7 years`
+              : `${formatNumber(visible.length)} shown · ${formatNumber(SAMPLE_AUDIT.length)} of ${formatNumber(feed.total ?? SAMPLE_AUDIT.length)} events loaded · logs kept for 7 years`
+          }
           empty={<EmptyState title={feed.isLoading ? "Loading events…" : feed.error ? feed.error.message : "No events match these filters"} />}
           columns={[
             { id: "when", header: "When", cell: (event) => <span className="cpc-small cpc-num">{whenLabel(event)}</span>, sortValue: (event) => -event.daysAgo * 10000 + Number(event.time.replace(":", "")) },
@@ -140,14 +145,26 @@ export default function SuperAdminAuditPage() {
             {
               id: "change",
               header: "Before → after",
+              wrap: true,
               cell: (event) => (
-                <span className="cpc-small">
+                <span className="cpc-small" style={{ overflowWrap: "anywhere" }}>
                   <span className="cpc-muted">{event.before}</span> → <strong>{event.after}</strong>
                 </span>
               ),
             },
           ]}
         />
+        {!useSample && feed.hasMore ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75em", padding: "0.75rem 1rem" }}>
+            <button type="button" className="cpc-btn cpc-btn-sm" onClick={() => void feed.loadMore()} disabled={feed.loadingMore}>
+              {feed.loadingMore ? "Loading…" : "Load more events"}
+            </button>
+            <span className="cpc-small cpc-muted">
+              {formatNumber(SAMPLE_AUDIT.length)} of {formatNumber(feed.total ?? 0)} loaded
+              {feed.moreError ? ` · ${feed.moreError.message}` : ""}
+            </span>
+          </div>
+        ) : null}
       </Card>
     </>
   );

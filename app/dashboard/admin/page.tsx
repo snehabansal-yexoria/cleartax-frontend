@@ -8,7 +8,7 @@ import "./admin.css";
 import ExportMenu, { type ExportColumn } from "./_components/ExportMenu";
 import TransactionsOverview from "./_components/TransactionsOverview";
 import { RANGE_PRESETS, isoDay, resolveRange, type RangeId } from "../_console/components/DateRange";
-import { lastActiveLabel, money, useAccountants, useOrgResource } from "./_lib/reportData";
+import { lastActiveLabel, money, useOrgResource, type ReportAccountant } from "./_lib/reportData";
 
 type PortfolioResponse = {
   totals: { revenue: number; expenses: number; net: number; portfolioValue: number; clients: number; properties: number; entities: number };
@@ -155,6 +155,9 @@ export default function AdminPage() {
 
   // Figures for the selected period (GET /orgs/{orgId}/reports/portfolio).
   const portfolio = useOrgResource<PortfolioResponse>(`/reports/portfolio?from=${isoDay(range.from)}&to=${isoDay(range.to)}`);
+  // The equal-length window immediately before it, for the net profit delta.
+  const prevRange = useMemo(() => previousWindow(range.from, range.to), [range.from, range.to]);
+  const prevPortfolio = useOrgResource<PortfolioResponse>(`/reports/portfolio?from=${isoDay(prevRange.from)}&to=${isoDay(prevRange.to)}`);
   // The chart always shows the last 12 months.
   const chartWindow = useMemo(() => {
     const now = new Date();
@@ -172,6 +175,8 @@ export default function AdminPage() {
     profit: totals ? money(totals.net) : "—",
     clients: totals?.clients ?? 0,
   };
+  const prevNet = prevPortfolio.data?.totals.net;
+  const profitDelta = totals && prevNet != null ? pctChange(totals.net, prevNet) : null;
   const chartMonths = chartWindow.map((m) => m.label);
   const byMonth = new Map((chartReport.data?.monthly ?? []).map((m) => [m.month, m]));
   const revenueData = chartWindow.map((m) => byMonth.get(m.key)?.income ?? 0);
@@ -181,7 +186,12 @@ export default function AdminPage() {
   const gridValues = [0, 1, 2, 3, 4].map((i) => (chartMax * i) / 4);
 
   // Accountant performance (GET /orgs/{orgId}/accountants).
-  const roster = useAccountants();
+  // ?from&to add each accountant's figures for this window and the one before.
+  const perfPrev = useMemo(() => previousWindow(perfRange.from, perfRange.to), [perfRange.from, perfRange.to]);
+  const rosterRes = useOrgResource<{ items: ReportAccountant[]; total: number; orgTransactions?: number }>(
+    `/accountants?from=${isoDay(perfRange.from)}&to=${isoDay(perfRange.to)}`,
+  );
+  const roster = { ...rosterRes, accountants: rosterRes.data?.items ?? [] };
   const perfRows: PerfRow[] = roster.accountants.map((a, i) => {
     const label = lastActiveLabel(a.lastActiveAt);
     return {
@@ -194,8 +204,7 @@ export default function AdminPage() {
       avatarClass: AVATAR_CLASSES[i % AVATAR_CLASSES.length],
       lastActive: label,
       lastActiveClass: label === "Today" ? "today" : label === "Yesterday" ? "yesterday" : "days-ago",
-      clientsPerMonth: 0,
-      txPctPerMonth: 0,
+      period: a.period ?? null,
     };
   });
   // Breakdown cards (GET /orgs/{orgId}/reports/entities and /properties).
@@ -218,16 +227,20 @@ export default function AdminPage() {
     return [...map].map(([status, count]) => ({ status, count })).sort((x, y) => y.count - x.count);
   }, [propertiesReport.data]);
   const propertyTotal = propertiesReport.data?.items.length ?? orgTotals?.properties ?? 0;
-  const transactionCount = roster.accountants.reduce((sum, a) => sum + a.transactions, 0);
+  // Org-wide total (includes clients with no accountant); falls back to the
+  // per-accountant sum against a backend that predates orgTransactions.
+  const transactionCount = rosterRes.data?.orgTransactions ?? roster.accountants.reduce((sum, a) => sum + a.transactions, 0);
+  // Only registered (Active) accountants; invited-but-not-set-up are excluded.
+  const activeAccountants = roster.accountants.filter((a) => a.status === "Active").length;
 
   const exportColumns: ExportColumn<PerfRow>[] = [
     { header: "Accountant", value: (row) => row.name },
     { header: "Role", value: (row) => row.role },
     { header: "Clients", value: (row) => row.clients },
-    { header: `Clients change (${perfRange.label})`, value: (row) => perfChange(row, perfRange.days).clients },
+    { header: `New clients (${perfRange.label})`, value: (row) => perfChange(row).clients ?? "" },
     { header: "Portfolio value", value: (row) => row.value },
     { header: "Transactions input", value: (row) => row.txs },
-    { header: `Transactions change % (${perfRange.label})`, value: (row) => perfChange(row, perfRange.days).txPct },
+    { header: `Transactions change % vs previous period`, value: (row) => perfChange(row).txPct ?? "" },
     { header: "Last active", value: (row) => row.lastActive },
   ];
 
@@ -497,42 +510,28 @@ export default function AdminPage() {
             <h3 className="stat-card-kicker">TOTAL PORTFOLIO VALUE</h3>
             <strong className="stat-card-value">{activeStats.portfolio}</strong>
             <p className="stat-card-trend">
-              <span className="trend-positive">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                  <polyline points="18 15 12 9 6 15" />
-                </svg>
-                3.1%
-              </span>
-              <span className="trend-period">vs last quarter</span>
+              <span className="trend-period">Current estimated market value</span>
             </p>
           </article>
 
           <article className="admin-stat-card">
             <h3 className="stat-card-kicker">NET PROFIT</h3>
-            <strong className="stat-card-value">{activeStats.profit}</strong>
+            <strong className="stat-card-value" style={totals && totals.net < 0 ? { color: "#d92d20" } : undefined}>{activeStats.profit}</strong>
             <p className="stat-card-trend">
-              <span className="trend-positive">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                  <polyline points="18 15 12 9 6 15" />
-                </svg>
-                12.4%
-              </span>
-              <span className="trend-period">vs previous period</span>
+              {profitDelta == null ? (
+                <span className="trend-period">{prevPortfolio.isLoading ? "Loading previous period…" : "No previous-period figure"}</span>
+              ) : (
+                <>
+                  <DeltaBadge value={profitDelta} />
+                  <span className="trend-period">vs previous {range.days} days</span>
+                </>
+              )}
             </p>
           </article>
 
           <article className="admin-stat-card">
             <h3 className="stat-card-kicker">ACTIVE CLIENTS</h3>
             <strong className="stat-card-value">{activeStats.clients || clientCount}</strong>
-            <p className="stat-card-trend">
-              <span className="trend-positive">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                  <polyline points="18 15 12 9 6 15" />
-                </svg>
-                +6
-              </span>
-              <span className="trend-period">this month</span>
-            </p>
           </article>
 
         </section>
@@ -606,7 +605,7 @@ export default function AdminPage() {
               <div className="snapshot-row">
                 <span className="snapshot-label">Accountants</span>
                 <div className="snapshot-value-group">
-                  <span className="snapshot-count">{roster.accountants.length || accountantCount}</span>
+                  <span className="snapshot-count">{roster.data ? activeAccountants : accountantCount}</span>
                   <span className="snapshot-subtext">active</span>
                 </div>
               </div>
@@ -702,7 +701,7 @@ export default function AdminPage() {
             <div>
               <h2>Accountant performance</h2>
               <p style={{ margin: "4px 0 0", fontSize: 13, color: "#667085" }}>
-                Arrows compare with the previous {perfRange.label.toLowerCase().replace(/^last /, "")} · {perfRange.label}
+                Arrows compare {perfRange.label} with the {perfPrev.days} days before it · new clients joined and transactions added in the period
               </p>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -766,7 +765,7 @@ export default function AdminPage() {
               </thead>
               <tbody>
                 {perfRows.map((row) => {
-                  const change = perfChange(row, perfRange.days);
+                  const change = perfChange(row);
                   return (
                     <tr
                       key={row.name}
@@ -857,16 +856,6 @@ export default function AdminPage() {
               </div>
               <div className="admin-modal-footer">
                 <button className="btn-alert-action" onClick={() => setActiveModal(null)}>Close</button>
-                <button
-                  className="btn-alert-action"
-                  style={{ backgroundColor: "#1570EF", color: "#FFFFFF", borderColor: "#1570EF" }}
-                  onClick={() => {
-                    addToast("Contact Dispatched", `Notification chat ping sent to ${selectedAccountant.name}.`, "success");
-                    setActiveModal(null);
-                  }}
-                >
-                  Send Direct Ping
-                </button>
               </div>
             </div>
           </div>
@@ -886,26 +875,54 @@ type PerfRow = {
   avatarClass: string;
   lastActive: string;
   lastActiveClass: string;
-  /** Sample monthly trend: clients gained or lost, and % change in transactions input. */
-  clientsPerMonth: number;
-  txPctPerMonth: number;
+  /** This window vs the one before it (GET /accountants?from&to). */
+  period: ReportAccountant["period"] | null;
 };
 
 const ENTITY_FILLS = ["progress-fill-purple", "progress-fill-blue", "progress-fill-teal", "progress-fill-lightblue", "progress-fill-gray"];
 const STATUS_DOTS = ["status-dot-green", "status-dot-gray", "status-dot-blue", "status-dot-yellow", "status-dot-orange", "status-dot-red"];
 const AVATAR_CLASSES = ["avatar-blue", "avatar-teal", "avatar-purple", "avatar-orange"];
 
-/** Change over a period of `days`, compared with the period before it. */
-function perfChange(row: PerfRow, days: number) {
-  const months = Math.max(days / 30.4, 0.25);
-  return {
-    clients: Math.round(row.clientsPerMonth * months),
-    txPct: Math.round(row.txPctPerMonth * Math.pow(months, 0.75) * 10) / 10,
-  };
+/** The equal-length window that ends the day before `from`. */
+function previousWindow(from: Date, to: Date) {
+  const days = Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1);
+  const prevTo = new Date(from);
+  prevTo.setDate(prevTo.getDate() - 1);
+  const prevFrom = new Date(prevTo);
+  prevFrom.setDate(prevFrom.getDate() - (days - 1));
+  return { from: prevFrom, to: prevTo, days };
+}
+
+/** % change from `prev` to `cur`; null when the previous figure is 0. */
+function pctChange(cur: number, prev: number): number | null {
+  if (!prev) return null;
+  return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
+}
+
+/** New clients in the window, and % change in transactions vs the previous window. */
+function perfChange(row: PerfRow): { clients: number | null; txPct: number | null } {
+  const p = row.period;
+  if (!p) return { clients: null, txPct: null };
+  return { clients: p.newClients, txPct: pctChange(p.transactions, p.prevTransactions) };
+}
+
+/** Coloured by sign: green up, red down, grey flat. */
+function DeltaBadge({ value }: { value: number }) {
+  if (!value) return <span className="trend-neutral">– 0%</span>;
+  const up = value > 0;
+  return (
+    <span className={up ? "trend-positive" : "trend-negative"}>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+        {up ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
+      </svg>
+      {Math.abs(value)}%
+    </span>
+  );
 }
 
 /** Green up arrow or red down arrow with the change. */
-function TrendArrow({ value, suffix = "" }: { value: number; suffix?: string }) {
+function TrendArrow({ value, suffix = "" }: { value: number | null; suffix?: string }) {
+  if (value == null) return null;
   if (!value) {
     return <span style={{ marginLeft: 6, fontSize: 12, fontWeight: 600, color: "#98a2b3" }}>– 0{suffix}</span>;
   }

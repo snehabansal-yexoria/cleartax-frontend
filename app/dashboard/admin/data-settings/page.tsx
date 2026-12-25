@@ -145,7 +145,10 @@ export default function DataSettingsPage() {
   }, []);
 
   const list = lists.find((entry) => entry.id === activeId) ?? EMPTY_LIST;
-  const orderChanged = list.items.map((item) => item.id).join() !== savedOrder[activeId]?.join();
+  // Only once the lists have loaded: before that the empty placeholder list
+  // differs from the (missing) saved order and flashed "Order changed".
+  const orderChanged =
+    savedOrder[activeId] !== undefined && list !== EMPTY_LIST && list.items.map((item) => item.id).join() !== savedOrder[activeId].join();
 
   function toast(message: string, undo?: () => void, info?: boolean) {
     const id = ++toastId.current;

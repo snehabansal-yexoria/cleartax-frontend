@@ -3,7 +3,8 @@
 import { useMemo } from "react";
 import MfaSettings from "../../../components/MfaSettings";
 import { PersonalDetailsFields, splitName, useFormState } from "../../_console/components/ProfileForm";
-import { Avatar, Card, Notice, PageHeader, PendingAction, Skeleton } from "../../_console/components/ui";
+import { Card, Notice, PageHeader, Skeleton } from "../../_console/components/ui";
+import { ProfilePhoto } from "../../_console/components/ProfilePhoto";
 import { SaveProfileButton } from "../../_console/components/SaveProfileButton";
 import { useCurrentUser } from "../../_console/lib/superAdminData";
 
@@ -52,10 +53,7 @@ export default function SuperAdminProfilePage() {
                 flexWrap: "wrap",
               }}
             >
-              <Avatar name={name} large />
-              <PendingAction small reason="Photo upload needs a user update endpoint">
-                Upload photo
-              </PendingAction>
+              <ProfilePhoto name={name} />
             </div>
             {me.isLoading ? <Skeleton height="6em" /> : <PersonalDetailsFields idPrefix="sa" values={form.values} onChange={form.set} />}
           </div>

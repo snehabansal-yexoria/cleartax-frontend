@@ -110,6 +110,17 @@ export type ReportAccountant = {
   reconciliationRate: number | null;
   addedByThem: number;
   documents: number;
+  /** Only when requested with ?from&to: this window vs the equal one before it. */
+  period?: {
+    from: string;
+    to: string;
+    prevFrom: string;
+    prevTo: string;
+    transactions: number;
+    prevTransactions: number;
+    newClients: number;
+    prevNewClients: number;
+  };
 };
 export type ReconciledRow = { id: string; name: string; statements: number; documents: number; lines: number };
 

@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo, useCallback, useRef } from "react"
 import { getSession } from "@/src/lib/session";
 import { SHOW_INVITE_CREDENTIALS } from "@/src/lib/appConfig";
 import { formatDateAU } from "@/src/lib/dates";
+import { cancelInvite, resendInvite } from "../../_console/lib/orgAdminApi";
 
 // ============================================================================
 // Types & Interfaces
@@ -123,7 +124,10 @@ export default function InviteUserByAdmin() {
   // Core API resources state
   const [accountants, setAccountants] = useState<AccountantData[]>([]);
   const [invitedUsers, setInvitedUsers] = useState<InvitedUser[]>([]);
-  const [pendingCount, setPendingCount] = useState(16);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [orgId, setOrgId] = useState<string | null>(null);
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
+  const [rowNotice, setRowNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
 
   // Tab 2: Bulk upload state
@@ -165,14 +169,23 @@ export default function InviteUserByAdmin() {
       if (!session) return;
       const token = session.getIdToken().getJwtToken();
 
-      const [accRes, invitedRes] = await Promise.all([
+      const [accRes, invitedRes, meRes] = await Promise.all([
         fetch("/api/users/me/accountants", {
           headers: { Authorization: `Bearer ${token}` },
         }),
         fetch("/api/users/me/invited", {
           headers: { Authorization: `Bearer ${token}` },
         }),
+        fetch("/api/users/me", {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
       ]);
+
+      if (meRes.ok) {
+        const me = await meRes.json().catch(() => null);
+        const id = me?.orgId || me?.organization?.id || me?.org_id;
+        if (id) setOrgId(String(id));
+      }
 
       if (accRes.ok) {
         const data = await accRes.json();
@@ -202,6 +215,30 @@ export default function InviteUserByAdmin() {
   // ============================================================================
   // Handlers
   // ============================================================================
+
+  const handlePendingAction = async (invite: InvitedUser, action: "resend" | "cancel") => {
+    if (!orgId) {
+      setRowNotice({ type: "error", text: "Couldn't work out your organisation. Please reload the page." });
+      return;
+    }
+    if (action === "cancel" && !window.confirm(`Cancel the invitation for ${invite.email}? The invite link will stop working.`)) return;
+    setRowBusy(invite.id);
+    setRowNotice(null);
+    try {
+      if (action === "resend") {
+        await resendInvite(orgId, invite.id);
+        setRowNotice({ type: "success", text: `Invitation resent to ${invite.email}` });
+      } else {
+        await cancelInvite(orgId, invite.id);
+        setRowNotice({ type: "success", text: `Invitation for ${invite.email} cancelled` });
+      }
+      await loadInitialData();
+    } catch (err) {
+      setRowNotice({ type: "error", text: err instanceof Error ? err.message : "Something went wrong" });
+    } finally {
+      setRowBusy(null);
+    }
+  };
 
   const handleFormChange = (field: keyof FormState, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -258,6 +295,7 @@ export default function InviteUserByAdmin() {
           email: email.trim(),
           role,
           full_name: fullName,
+          personal_message: form.personalMessage.trim() || undefined,
         }),
       });
 
@@ -1035,6 +1073,12 @@ export default function InviteUserByAdmin() {
                 </div>
               </div>
 
+              {rowNotice ? (
+                <div className={`text-[13px] font-semibold px-4 py-2.5 rounded-lg ${rowNotice.type === "success" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
+                  {rowNotice.text}
+                </div>
+              ) : null}
+
               {/* Table */}
               <div className="border border-slate-100 rounded-xl overflow-hidden bg-white">
                 <div className="overflow-x-auto">
@@ -1047,12 +1091,13 @@ export default function InviteUserByAdmin() {
                         <th className="py-4 px-6">Invited By</th>
                         <th className="py-4 px-6">Created At</th>
                         <th className="py-4 px-6">Status</th>
+                        <th className="py-4 px-6 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {isLoadingData ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center">
+                          <td colSpan={7} className="py-12 text-center">
                             <div className="flex flex-col items-center justify-center gap-3">
                               <div className="w-8 h-8 rounded-full border-4 border-slate-200 border-t-blue-500 animate-spin" />
                               <span className="text-slate-400 text-sm font-medium">Retrieving active invitations...</span>
@@ -1061,7 +1106,7 @@ export default function InviteUserByAdmin() {
                         </tr>
                       ) : filteredPendingInvites.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="text-center py-12 text-slate-500 font-medium text-[13px] select-none">
+                          <td colSpan={7} className="text-center py-12 text-slate-500 font-medium text-[13px] select-none">
                             No pending invites found.
                           </td>
                         </tr>
@@ -1087,6 +1132,24 @@ export default function InviteUserByAdmin() {
                               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#fef3c7] text-[#d97706] border border-amber-200/50 select-none">
                                 Pending
                               </span>
+                            </td>
+                            <td className="py-4 px-6 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                disabled={rowBusy === invite.id}
+                                onClick={() => handlePendingAction(invite, "resend")}
+                                className="h-8 px-3 border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer disabled:opacity-50"
+                              >
+                                Resend
+                              </button>
+                              <button
+                                type="button"
+                                disabled={rowBusy === invite.id}
+                                onClick={() => handlePendingAction(invite, "cancel")}
+                                className="ml-2 h-8 px-3 border border-red-200 hover:bg-red-50 rounded-lg text-xs font-bold text-red-600 transition cursor-pointer disabled:opacity-50"
+                              >
+                                Cancel
+                              </button>
                             </td>
                           </tr>
                         ))

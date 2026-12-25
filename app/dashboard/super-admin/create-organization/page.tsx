@@ -13,6 +13,7 @@ type Step = 1 | 2 | 3 | 4;
 
 type Form = {
   name: string;
+  phone: string;
   address: string;
   timeZone: string;
   fyStart: string;
@@ -30,6 +31,7 @@ type Form = {
 
 const EMPTY: Form = {
   name: "",
+  phone: "",
   address: "",
   timeZone: "Australia/Sydney",
   fyStart: "7",
@@ -151,7 +153,7 @@ export default function CreateOrganisationPage() {
         // The design has no separate contact email; the admin is the contact.
         org_email: form.adminEmail.trim(),
         tenant_code: tenantCodeFor(form.name),
-        contact_number: "",
+        contact_number: form.phone.trim(),
         address_line1: address.addressLine1,
         city: address.city,
         state: address.state,
@@ -177,6 +179,7 @@ export default function CreateOrganisationPage() {
           role: "admin",
           organization_id: created.organization.id,
           full_name: `${form.adminFirstName.trim()} ${form.adminLastName.trim()}`.trim(),
+          phone_number: form.adminPhone.trim(),
         });
         setDone({
           orgName: created.organization.name || form.name,
@@ -304,6 +307,7 @@ export default function CreateOrganisationPage() {
               </div>
               <div className="cpc-form-grid">
                 {text("name", "Organisation name *", { placeholder: "e.g. Bluegum Accountants", span: true })}
+                {text("phone", "Phone", { type: "tel", placeholder: "+61", autoComplete: "tel" })}
                 <Field label="Address *" htmlFor="co-address" className="cpc-span-all">
                   <AddressAutocomplete
                     id="co-address"
@@ -382,6 +386,7 @@ export default function CreateOrganisationPage() {
               {reviewBox("Organisation", [
                 ["Name", form.name],
                 ["Contact", form.adminEmail],
+                ["Phone", form.phone || "—"],
                 ["Address", form.address],
                 ["Time zone", form.timeZone],
               ])}

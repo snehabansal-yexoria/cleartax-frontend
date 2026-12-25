@@ -38,7 +38,13 @@ export async function POST(req: Request) {
     try {
       const origin = APP_BASE_URL;
       const inviteLink = `${origin}/invite?token=${encodeURIComponent(result.invitationToken)}&email=${encodeURIComponent(result.email)}&role=${encodeURIComponent(result.role)}#temporary_password=${encodeURIComponent(result.temporaryPassword)}`;
-      await sendInviteEmail(apiToken, { email: result.email, role: result.role, invite_link: inviteLink });
+      const personalMessage = String(body.personal_message || "").trim().slice(0, 1000);
+      await sendInviteEmail(apiToken, {
+        email: result.email,
+        role: result.role,
+        invite_link: inviteLink,
+        ...(personalMessage ? { personal_message: personalMessage } : {}),
+      });
     } catch (emailErr) {
       console.error("invite email failed (non-fatal):", emailErr);
     }

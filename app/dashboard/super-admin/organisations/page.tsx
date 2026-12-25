@@ -21,7 +21,7 @@ import {
   SearchField,
   SelectField,
 } from "../../_console/components/ui";
-import { formatCompactMoney, formatDate, formatNumber } from "../../_console/lib/format";
+import { formatMoney, formatDate, formatNumber } from "../../_console/lib/format";
 import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
 import { sumOrgMetrics, usePlatformMetricsLookup } from "../../_console/lib/metricsData";
 import {
@@ -131,7 +131,7 @@ export default function SuperAdminOrganisationsPage() {
         <Kpi label="Total clients" loading={loading} value={formatNumber(totals?.clients)} hint={totalHint} />
         <Kpi label="Total properties" loading={loading} value={formatNumber(totals?.properties)} hint={totalHint} />
         <Kpi label="Total entities" loading={loading} value={formatNumber(totals?.entities)} hint={totalHint} />
-        <Kpi label="Total equity" loading={loading} value={formatCompactMoney(totals?.equity)} hint={totalHint} />
+        <Kpi label="Total equity" loading={loading} value={formatMoney(totals?.equity)} hint={totalHint} />
       </KpiGrid>
 
       <FilterBar>
@@ -204,7 +204,7 @@ export default function SuperAdminOrganisationsPage() {
           rows={visible}
           rowKey={(row) => row.id}
           initialSort={{ id: "name", direction: "asc" }}
-          footer={SHOW_SAMPLE_DATA ? `${visible.length} organisations` : `${visible.length} organisations · accountant, client and equity totals appear once the platform totals API is connected`}
+          footer={`${visible.length} organisations`}
           empty={<EmptyState title="No organisations match these filters" />}
           columns={[
             {
@@ -231,7 +231,7 @@ export default function SuperAdminOrganisationsPage() {
               id: "equity",
               header: "Equity",
               align: "right",
-              cell: (row) => <span className="cpc-strong">{formatCompactMoney(orgMetrics(row.id)?.equity)}</span>,
+              cell: (row) => <span className="cpc-strong">{formatMoney(orgMetrics(row.id)?.equity)}</span>,
               sortValue: (row) => orgMetrics(row.id)?.equity ?? 0,
             },
             { id: "state", header: "State", cell: (row) => row.state || "—", sortValue: (row) => row.state ?? "" },

@@ -4,10 +4,12 @@ import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { workspacePath } from "../../../_console/components/Workspace";
-import { lastChange, orgLists, type OrgList } from "../../../_console/lib/workspaceData";
+import { lastChange, type OrgList } from "../../../_console/lib/workspaceData";
+import { fetchMasterData } from "../../../_console/lib/masterDataApi";
+import { useResource } from "../../../_console/lib/useResource";
 import { ChangeAdminDialog } from "../../../_console/components/ChangeAdminDialog";
 import { EditOrganisationDialog, MONTHS, setOrganisationActive } from "../../../_console/components/EditOrganisationDialog";
-import { useAllAdminChanges } from "../../../_console/lib/orgAdminApi";
+import { useAllAdminChanges, useAuthForUsers } from "../../../_console/lib/orgAdminApi";
 import { DataTable } from "../../../_console/components/DataTable";
 import { ExportMenu } from "../../../_console/components/ExportMenu";
 import {
@@ -28,8 +30,8 @@ import {
   Presets,
   Skeleton,
 } from "../../../_console/components/ui";
-import { formatCompactMoney, formatDate, formatDateTime, formatNumber, initials } from "../../../_console/lib/format";
-import { adminAuth, changeReason, lastTwelveMonths, type SampleRm } from "../../../_console/lib/sampleData";
+import { formatMoney, formatDate, formatDateTime, formatNumber, initials } from "../../../_console/lib/format";
+import { adminAuth as sampleAdminAuth, changeReason, lastTwelveMonths, type SampleRm } from "../../../_console/lib/sampleData";
 import { metricsFor, peopleFor, useOrgMetrics, useOrgPeople } from "../../../_console/lib/metricsData";
 import {
   currentAdmin,
@@ -78,11 +80,22 @@ export default function SuperAdminOrganisationDetailPage() {
   const realPeople = useOrgPeople(row && !row.id.startsWith("sample-") ? row.id : null);
   const metrics = row ? metricsFor(row.id, realMetrics.data) : null;
   const people = useMemo(() => (row ? peopleFor(row.id, realPeople.data) : []), [row, realPeople.data]);
-  const auth = admin ? adminAuth(admin) : null;
-  const lists = useMemo(() => (row ? orgLists(row.id, admin?.name || admin?.email) : []), [row, admin]);
+  // Same sign-in/MFA source as the super admin Admins page (Cognito + request log).
+  const authPairs = useMemo(() => (row && admin && !row.id.startsWith("sample-") ? [{ orgId: row.id, userId: admin.id }] : []), [row, admin]);
+  const realAuth = useAuthForUsers(authPairs);
+  const auth = useMemo(() => {
+    if (!admin) return null;
+    const real = realAuth.data?.[admin.id];
+    if (real) return { phone: real.phone ?? "", mfa: real.mfa_enabled, lastLogin: real.last_login };
+    return sampleAdminAuth(admin);
+  }, [admin, realAuth.data]);
+  // Same data-settings API as the workspace Data settings page.
+  const realOrgId = row && !row.id.startsWith("sample-") ? row.id : null;
+  const masterData = useResource(realOrgId ? `master-data:${realOrgId}` : null, () => fetchMasterData(realOrgId!));
+  const lists: OrgList[] = masterData.data ?? [];
   const months = useMemo(() => lastTwelveMonths(), []);
   const shown = PERIOD_MONTHS[periodId];
-  const kpi = (value: number | undefined, money = false) => (metrics ? (money ? formatCompactMoney(value) : formatNumber(value)) : "—");
+  const kpi = (value: number | undefined, money = false) => (metrics ? (money ? formatMoney(value) : formatNumber(value)) : "—");
   const kpiHint = (text: string) => (metrics ? text : <ApiPending>{TOTALS}</ApiPending>);
 
   // Each admin's tenure runs until the next admin was invited.
@@ -242,12 +255,12 @@ export default function SuperAdminOrganisationDetailPage() {
                 <dt>Admin since</dt>
                 <dd>{formatDate(admin.createdAt)}</dd>
                 <dt>Phone</dt>
-                <dd className={auth ? undefined : "cpc-muted"}>{auth?.phone ?? "—"}</dd>
+                <dd className={auth?.phone ? undefined : "cpc-muted"}>{auth?.phone || "Not set"}</dd>
                 <dt>Last login</dt>
                 <dd className={auth?.lastLogin ? undefined : "cpc-muted"}>{auth?.lastLogin ? formatDateTime(auth.lastLogin) : "—"}</dd>
                 <dt>MFA</dt>
                 <dd>
-                  {auth ? (
+                  {auth && auth.mfa != null ? (
                     <Badge tone={auth.mfa ? "green" : "amber"} dot>
                       {auth.mfa ? "On" : "Off"}
                     </Badge>
@@ -288,9 +301,9 @@ export default function SuperAdminOrganisationDetailPage() {
               <dt>FY starts</dt>
               <dd>1 {MONTHS[(row?.fyStartMonth ?? 7) - 1] ?? "July"}</dd>
               <dt>Storage limit</dt>
-              <dd className={row?.storageLimitGb != null ? undefined : "cpc-muted"}>{row?.storageLimitGb != null ? `${formatNumber(row.storageLimitGb)} GB` : "—"}</dd>
+              <dd className={row?.storageLimitGb != null ? undefined : "cpc-muted"}>{row?.storageLimitGb != null ? `${formatNumber(row.storageLimitGb)} GB` : "Not set"}</dd>
               <dt>Trial ends</dt>
-              <dd className={row?.trialEndsAt ? undefined : "cpc-muted"}>{row?.trialEndsAt ? formatDate(row.trialEndsAt) : "—"}</dd>
+              <dd className={row?.trialEndsAt ? undefined : "cpc-muted"}>{row?.trialEndsAt ? formatDate(row.trialEndsAt) : "Not set"}</dd>
             </dl>
           )}
         </Card>
@@ -321,7 +334,7 @@ export default function SuperAdminOrganisationDetailPage() {
               { id: "acc", header: "Accountants", align: "right", cell: (item) => formatNumber(item.accountants), sortValue: (item) => item.accountants },
               { id: "clients", header: "Clients", align: "right", cell: (item) => formatNumber(item.clients), sortValue: (item) => item.clients },
               { id: "props", header: "Properties", align: "right", cell: (item) => formatNumber(item.properties), sortValue: (item) => item.properties },
-              { id: "equity", header: "Equity", align: "right", cell: (item) => formatCompactMoney(item.equity), sortValue: (item) => item.equity },
+              { id: "equity", header: "Equity", align: "right", cell: (item) => formatMoney(item.equity), sortValue: (item) => item.equity },
             ]}
           />
         </Card>
@@ -339,10 +352,14 @@ export default function SuperAdminOrganisationDetailPage() {
       >
         <DataTable<OrgList>
           caption="Lists in use"
-          loading={loading}
+          loading={loading || (Boolean(realOrgId) && masterData.isLoading)}
           rows={lists}
           rowKey={(list) => list.id}
-          empty={<EmptyState title="No lists yet">This organisation&apos;s lists appear here once the data-settings API is connected.</EmptyState>}
+          empty={masterData.error ? (
+              <EmptyState title="Couldn't load lists">{masterData.error instanceof Error ? masterData.error.message : "Try again shortly."}</EmptyState>
+            ) : (
+              <EmptyState title="No lists yet">This organisation has no data-settings lists.</EmptyState>
+            )}
           columns={[
             {
               id: "list",

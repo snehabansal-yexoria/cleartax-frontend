@@ -150,6 +150,15 @@ const SAMPLE_ACTIVITIES: ActivityRow[] = [
 // Helpers
 // ============================================================================
 
+const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
+/** Long ids (UUIDs, 20+ char tokens) shortened to their first 8 characters. */
+function shortenIds(text: string) {
+  return text.replace(UUID_RE, (id) => `${id.slice(0, 8)}…`).replace(/\b[A-Za-z0-9_-]{24,}\b/g, (id) => `${id.slice(0, 8)}…`);
+}
+
+const AUDIT_EXTRA = { exclude_auth: "true" };
+
 /** Map a GET /audit-logs row to the activity table's row. */
 function toActivityRow(item: ApiAuditItem): ActivityRow {
   const at = new Date(item.timestamp);
@@ -159,9 +168,9 @@ function toActivityRow(item: ApiAuditItem): ActivityRow {
     if (index > 0) changes.push({ type: "separator", text: " · " });
     changes.push({ type: "label", text: `${pair.field}: ` });
     if (pair.before !== "—") {
-      changes.push({ type: "old", text: pair.before }, { type: "arrow", text: " → " });
+      changes.push({ type: "old", text: shortenIds(pair.before) }, { type: "arrow", text: " → " });
     }
-    changes.push({ type: "new", text: pair.after });
+    changes.push({ type: "new", text: shortenIds(pair.after) });
   });
   return {
     id: item.log_id,
@@ -173,7 +182,7 @@ function toActivityRow(item: ApiAuditItem): ActivityRow {
     doneByAvatarBg: "",
     doneByName: name,
     client: item.client?.name || "—",
-    record: [item.record?.name, item.record?.id ? `#${item.record.id}` : ""].filter(Boolean).join(" · ") || "—",
+    record: [item.record?.name, item.record?.id ? `#${shortenIds(item.record.id).slice(0, 12)}` : ""].filter(Boolean).join(" · ") || "—",
     changes,
   };
 }
@@ -200,7 +209,7 @@ function actionTone(action: string): Tone {
 
 function Changes({ tokens }: { tokens: ChangeToken[] }) {
   return (
-    <span className="cpc-small" style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "0.15em" }}>
+    <span className="cpc-small" style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "0.15em", maxWidth: "28rem", overflowWrap: "anywhere", wordBreak: "break-word" }}>
       {tokens.map((token, index) => {
         if (token.type === "old") return <s key={index} className="cpc-muted">{token.text}</s>;
         if (token.type === "new" || token.type === "new-highlight") return <strong key={index}>{token.text}</strong>;
@@ -225,7 +234,7 @@ export default function AuditTrailReportPage() {
   const [action, setAction] = useState("all");
 
   const feedFrom = range.range.from.toISOString().replace(/\.\d{3}Z$/, "Z");
-  const feed = useAuditFeed(feedFrom);
+  const feed = useAuditFeed(feedFrom, AUDIT_EXTRA);
   const realRows = useMemo(() => (feed.data ?? []).filter((item) => !/^(login\.|password\.)/.test(item.event_type)).map(toActivityRow), [feed.data]);
   const useSample = SHOW_SAMPLE_DATA && !feed.isLoading && (Boolean(feed.error) || realRows.length === 0);
   const DEFAULT_ACTIVITIES = useSample ? SAMPLE_ACTIVITIES : realRows;
@@ -300,7 +309,15 @@ export default function AuditTrailReportPage() {
         <SelectField id="au-action" label="Action" value={action} onChange={setAction} options={[{ value: "all", label: "All actions" }, ...actions.map((value) => ({ value, label: value }))]} />
       </FilterBar>
 
-      <Card flush title="Activity" meta={`${formatNumber(visible.length)} of ${formatNumber(DEFAULT_ACTIVITIES.length)} entries`}>
+      <Card
+        flush
+        title="Activity"
+        meta={
+          useSample
+            ? `${formatNumber(visible.length)} of ${formatNumber(DEFAULT_ACTIVITIES.length)} entries`
+            : `${formatNumber(visible.length)} shown · ${formatNumber(DEFAULT_ACTIVITIES.length)} of ${formatNumber(feed.total ?? DEFAULT_ACTIVITIES.length)} entries loaded`
+        }
+      >
         <DataTable<ActivityRow>
           caption="Audit trail"
           rows={visible}
@@ -323,10 +340,21 @@ export default function AuditTrailReportPage() {
               sortValue: (a) => a.doneByName,
             },
             { id: "client", header: "Client", cell: (a) => a.client, sortValue: (a) => a.client },
-            { id: "record", header: "Record", cell: (a) => <span className="cpc-muted">{a.record}</span> },
+            { id: "record", header: "Record", wrap: true, cell: (a) => <span className="cpc-muted" style={{ overflowWrap: "anywhere" }}>{a.record}</span> },
             { id: "changes", header: "Changes (before → after)", wrap: true, cell: (a) => <Changes tokens={a.changes} /> },
           ]}
         />
+        {!useSample && feed.hasMore ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75em", padding: "0.75rem 1rem" }}>
+            <button type="button" className="cpc-btn cpc-btn-sm" onClick={() => void feed.loadMore()} disabled={feed.loadingMore}>
+              {feed.loadingMore ? "Loading…" : "Load more entries"}
+            </button>
+            <span className="cpc-small cpc-muted">
+              {formatNumber(DEFAULT_ACTIVITIES.length)} of {formatNumber(feed.total ?? 0)} loaded
+              {feed.moreError ? ` · ${feed.moreError.message}` : ""}
+            </span>
+          </div>
+        ) : null}
       </Card>
     </ConsoleScope>
   );

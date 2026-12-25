@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useWorkspaceOrg, workspacePath } from "../../../../_console/components/Workspace";
 import { ApiPending, BackLink, Card, Kpi, KpiGrid, Notice, PageHeader, Skeleton } from "../../../../_console/components/ui";
-import { formatCompactMoney, formatNumber } from "../../../../_console/lib/format";
+import { formatMoney, formatNumber } from "../../../../_console/lib/format";
 import { metricsFor, useOrgMetrics } from "../../../../_console/lib/metricsData";
 import { currentAdmin } from "../../../../_console/lib/superAdminData";
 
@@ -25,7 +25,7 @@ export default function OrganisationWorkspacePage() {
   const metrics = org ? metricsFor(org.id, realMetrics.data) : null;
   const admin = org ? currentAdmin(org) : null;
   const place = [org?.city, org?.state].filter(Boolean).join(" ");
-  const value = (n: number | undefined, money = false) => (metrics ? (money ? formatCompactMoney(n) : formatNumber(n)) : "—");
+  const value = (n: number | undefined, money = false) => (metrics ? (money ? formatMoney(n) : formatNumber(n)) : "—");
   const hint = (text: string) => (metrics ? text : <ApiPending>{TOTALS}</ApiPending>);
 
   const areas = [
@@ -43,7 +43,7 @@ export default function OrganisationWorkspacePage() {
       />
 
       <KpiGrid>
-        <Kpi label="Portfolio value" loading={loading} value={value(metrics?.equity, true)} hint={hint("equity managed")} />
+        <Kpi label="Equity managed" loading={loading} value={value(metrics?.equity, true)} hint={hint("total portfolio equity")} />
         <Kpi label="Clients" loading={loading} value={value(metrics?.clients)} hint={hint(`+${formatNumber(metrics ? metrics.clients - metrics.clientsByMonth[10] : 0)} this month`)} />
         <Kpi label="Accountants" loading={loading} value={value(metrics?.accountants)} hint={hint(`${metrics?.rms ?? 0} relationship managers`)} />
         <Kpi label="Properties" loading={loading} value={value(metrics?.properties)} hint={hint(`${formatNumber(metrics?.entities)} entities`)} />

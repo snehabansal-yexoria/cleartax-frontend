@@ -7,6 +7,7 @@ import ExportMenu from "../_components/ExportMenu";
 import Pagination, { usePagination } from "../_components/Pagination";
 import { PortalDashboardSkeleton } from "../../../components/PortalSkeletons";
 import { displayDateAU } from "@/src/lib/dates";
+import { resendInvite, type OrgUser } from "../../_console/lib/orgAdminApi";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -42,6 +43,18 @@ interface ClientData {
   documents: number | string;
   avatarBg: string;
   avatar: string;
+  /** users.id of the org member (needed for resend-invite); null if not yet a member. */
+  userId: string | null;
+  invitedBy?: string;
+}
+
+interface RecentTxn {
+  id: string;
+  invoiceDate: string;
+  description: string | null;
+  categoryName: string;
+  type: string;
+  grossAmount: number;
 }
 
 const AVATAR_BGS = [
@@ -54,7 +67,6 @@ const AVATAR_BGS = [
   "bg-pink-100 text-pink-700"
 ];
 
-// Generates exactly 84 mock clients (71 Registered, 13 Pending)
 interface OrgReportClient {
   id: string;
   name: string;
@@ -104,6 +116,10 @@ export default function ClientsPage() {
   // Drawer details state
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [selectedClient, setSelectedClient] = useState<ClientData | null>(null);
+  const [orgId, setOrgId] = useState<string | null>(null);
+  const [resending, setResending] = useState<string | null>(null);
+  const [recentTxns, setRecentTxns] = useState<RecentTxn[] | null>(null);
+  const [recentError, setRecentError] = useState<string | null>(null);
 
   // Toast notifications state
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -135,10 +151,19 @@ export default function ClientsPage() {
         const orgId: string | undefined = me?.orgId || me?.organization?.id || me?.org_id;
         if (!orgId) throw new Error("Couldn't work out your organisation");
 
-        const [reportRes, invitedRes] = await Promise.all([
+        setOrgId(orgId);
+        const [reportRes, invitedRes, usersRes] = await Promise.all([
           fetch(`/api/orgs/${encodeURIComponent(orgId)}/reports/clients`, { headers }),
           fetch("/api/users/me/invited", { headers }),
+          fetch(`/api/orgs/${encodeURIComponent(orgId)}/users`, { headers }),
         ]);
+        // Account status per member, the same source the Access control page
+        // uses: a client who was invited but never set a password is "invited".
+        const members = new Map<string, OrgUser>();
+        if (usersRes.ok) {
+          const data: { items?: OrgUser[] } = await usersRes.json().catch(() => ({}));
+          for (const u of data.items ?? []) members.set(u.email.toLowerCase(), u);
+        }
         if (!reportRes.ok) {
           const body = await reportRes.json().catch(() => ({}));
           throw new Error(body.error || `Failed to load clients (${reportRes.status})`);
@@ -148,7 +173,8 @@ export default function ClientsPage() {
           id: c.id,
           name: c.name,
           email: c.email,
-          status: "Registered",
+          status: members.get(c.email.toLowerCase())?.status === "invited" ? "Pending" : "Registered",
+          userId: members.get(c.email.toLowerCase())?.id ?? c.id,
           accountant: c.accountant || "Unassigned",
           accountantAvatar: c.accountant ? initialsOf(c.accountant, "") : "",
           accountantBg: c.accountant ? "bg-blue-100 text-blue-800" : "",
@@ -175,6 +201,8 @@ export default function ClientsPage() {
                 name: u.name || "Onboarding Client",
                 email: u.email,
                 status: "Pending",
+                userId: members.get(u.email.toLowerCase())?.id ?? null,
+                invitedBy: u.invitedByEmail || undefined,
                 accountant: "—",
                 properties: "—",
                 entities: "—",
@@ -229,6 +257,40 @@ export default function ClientsPage() {
   const handleClientClick = (client: ClientData) => {
     setSelectedClient(client);
     setIsDrawerOpen(true);
+    setRecentTxns(null);
+    setRecentError(null);
+    if (client.status !== "Registered") return;
+    (async () => {
+      try {
+        const session = (await getSession()) as SessionWithIdToken | null;
+        if (!session) throw new Error("Your session has expired.");
+        const res = await fetch(
+          `/api/transactions?client_id=${encodeURIComponent(client.id)}&limit=5&sort=date&dir=desc`,
+          { headers: { Authorization: `Bearer ${session.getIdToken().getJwtToken()}` } },
+        );
+        if (!res.ok) throw new Error(`Couldn't load transactions (${res.status})`);
+        const data: { items?: RecentTxn[] } = await res.json();
+        setRecentTxns(data.items ?? []);
+      } catch (err) {
+        setRecentError(err instanceof Error ? err.message : "Couldn't load transactions");
+      }
+    })();
+  };
+
+  const handleResend = async (client: ClientData) => {
+    if (!orgId || !client.userId) {
+      triggerToast(`Can't resend: ${client.email} has no account in this organisation yet`, "error");
+      return;
+    }
+    setResending(client.email);
+    try {
+      await resendInvite(orgId, client.userId);
+      triggerToast(`Invitation email resent to ${client.email}`);
+    } catch (err) {
+      triggerToast(err instanceof Error ? err.message : "Couldn't resend the invitation", "error");
+    } finally {
+      setResending(null);
+    }
   };
 
   // Filter list based on active view tab, search input, and filter status dropdown
@@ -568,8 +630,9 @@ export default function ClientsPage() {
                     <td className="py-3 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                       {client.status === "Pending" ? (
                         <button
-                          onClick={() => triggerToast(`Invitation link resent to ${client.email}`)}
-                          className="h-8 px-3 whitespace-nowrap border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer font-sans"
+                          onClick={() => handleResend(client)}
+                          disabled={resending === client.email}
+                          className="disabled:opacity-50 h-8 px-3 whitespace-nowrap border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer font-sans"
                         >
                           Resend invite
                         </button>
@@ -662,29 +725,21 @@ export default function ClientsPage() {
                 <div className="border border-slate-200 rounded-xl p-5 flex flex-col gap-4">
                   <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Onboarding Progress</h3>
                   <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500">Invitation Link</span>
-                      <span className="text-blue-600 font-semibold cursor-pointer hover:underline" onClick={() => {
-                        navigator.clipboard.writeText(`https://clearportfolio.com/invite/client?id=${selectedClient.id}`);
-                        triggerToast("Invitation link copied to clipboard");
-                      }}>
-                        Copy invitation link
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500">Invited By</span>
-                      <span className="font-semibold text-slate-800">Sunrise Admin</span>
-                    </div>
+                    {selectedClient.invitedBy ? (
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-500">Invited By</span>
+                        <span className="font-semibold text-slate-800">{selectedClient.invitedBy}</span>
+                      </div>
+                    ) : null}
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Status</span>
                       <span className="font-bold text-orange-600 bg-orange-50 px-2 py-0.5 rounded">Awaiting signup</span>
                     </div>
                     <div className="mt-4">
                       <button
-                        onClick={() => {
-                          triggerToast(`Resending invitation email to ${selectedClient.email}`);
-                        }}
-                        className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition"
+                        onClick={() => handleResend(selectedClient)}
+                        disabled={resending === selectedClient.email}
+                        className="disabled:opacity-50 w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition"
                       >
                         Resend Invitation Email
                       </button>
@@ -717,7 +772,7 @@ export default function ClientsPage() {
                   <div className="flex flex-col gap-3">
                     <div className="flex justify-between items-center">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider font-sans">Recent Transactions</h3>
-                      <span className="text-xs text-blue-600 font-semibold hover:underline cursor-pointer">View All</span>
+                      <Link href="/dashboard/admin/transactions" className="text-xs text-blue-600 font-semibold hover:underline cursor-pointer">View All</Link>
                     </div>
                     <div className="border border-slate-100 rounded-xl overflow-hidden">
                       <table className="w-full text-xs text-left border-collapse">
@@ -730,18 +785,27 @@ export default function ClientsPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-slate-700">
-                          {[
-                            { date: "12 Jun 2026", desc: "Rental income — Unit 4B", cat: "Rental Income", amt: "+$2,450.00", pos: true },
-                            { date: "10 Jun 2026", desc: "Plumbing repair invoice", cat: "Maintenance", amt: "-$320.00", pos: false },
-                            { date: "08 Jun 2026", desc: "Council rates Q4", cat: "Rates & Taxes", amt: "-$840.00", pos: false }
-                          ].map((tx, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50/50">
-                              <td className="py-2.5 px-4 font-medium text-slate-400 font-sans">{displayDateAU(tx.date)}</td>
-                              <td className="py-2.5 px-4 font-semibold text-slate-800 font-sans">{tx.desc}</td>
-                              <td className="py-2.5 px-4 font-sans"><span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">{tx.cat}</span></td>
-                              <td className={`py-2.5 px-4 text-right font-bold font-sans ${tx.pos ? "text-emerald-600" : "text-slate-800"}`}>{tx.amt}</td>
-                            </tr>
-                          ))}
+                          {recentError ? (
+                            <tr><td colSpan={4} className="py-3 px-4 text-red-600 font-sans">{recentError}</td></tr>
+                          ) : recentTxns === null ? (
+                            <tr><td colSpan={4} className="py-3 px-4 text-slate-400 font-sans">Loading…</td></tr>
+                          ) : recentTxns.length === 0 ? (
+                            <tr><td colSpan={4} className="py-3 px-4 text-slate-400 font-sans">No transactions yet</td></tr>
+                          ) : (
+                            recentTxns.map((tx) => {
+                              const pos = tx.type === "revenue";
+                              return (
+                                <tr key={tx.id} className="hover:bg-slate-50/50">
+                                  <td className="py-2.5 px-4 font-medium text-slate-400 font-sans">{displayDateAU(tx.invoiceDate)}</td>
+                                  <td className="py-2.5 px-4 font-semibold text-slate-800 font-sans">{tx.description || "—"}</td>
+                                  <td className="py-2.5 px-4 font-sans"><span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">{tx.categoryName || "—"}</span></td>
+                                  <td className={`py-2.5 px-4 text-right font-bold font-sans ${pos ? "text-emerald-600" : "text-slate-800"}`}>
+                                    {pos ? "+" : ""}{exactMoney(pos ? Math.abs(tx.grossAmount) : tx.type === "expense" ? -Math.abs(tx.grossAmount) : tx.grossAmount)}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
                         </tbody>
                       </table>
                     </div>
@@ -759,12 +823,12 @@ export default function ClientsPage() {
                 Close Drawer
               </button>
               {selectedClient.status === "Registered" && (
-                <button
-                  onClick={() => triggerToast(`Simulating detailed report generation for ${selectedClient.name}...`, "info")}
-                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition"
+                <Link
+                  href="/dashboard/admin/transactions"
+                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition text-center"
                 >
-                  Generate Report
-                </button>
+                  View transactions
+                </Link>
               )}
             </div>
           </div>

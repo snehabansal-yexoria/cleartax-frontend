@@ -86,8 +86,9 @@ export function EditOrganisationDialog({ open, onClose, organisation }: { open: 
         state: values.state.trim(),
         postal_code: values.postalCode.trim(),
         time_zone: values.timeZone,
-        trial_ends_at: values.trialEndsAt,
       };
+      // The API rejects an empty date; leave it unchanged when blank.
+      if (values.trialEndsAt) body.trial_ends_at = values.trialEndsAt;
       if (values.fyStartMonth) body.fy_start_month = Number(values.fyStartMonth);
       if (values.storageLimitGb !== "") body.storage_limit_gb = Number(values.storageLimitGb);
       await updateOrganisation(organisation.id, body);

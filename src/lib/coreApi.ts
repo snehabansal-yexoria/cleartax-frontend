@@ -3945,7 +3945,7 @@ export async function createReconciliationMatch(
 
 export async function sendInviteEmail(
   token: string,
-  body: { email: string; role: string; invite_link: string },
+  body: { email: string; role: string; invite_link: string; personal_message?: string },
 ): Promise<void> {
   await coreApiRequest("/invitations/email", { method: "POST", token, body });
 }

@@ -82,7 +82,7 @@ export function peopleFor(orgId: string, real: OrgPeopleResponse | undefined): S
       id, name, accountants, clients, properties, equity,
     }));
     const u = real.unassigned;
-    if (u && (u.clients > 0 || u.properties > 0)) {
+    if (u && (u.clients > 0 || u.properties > 0 || u.accountants > 0)) {
       rows.push({ id: `${orgId}-unassigned`, name: u.name, accountants: u.accountants, clients: u.clients, properties: u.properties, equity: u.equity });
     }
     return rows;
