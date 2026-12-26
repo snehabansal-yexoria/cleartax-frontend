@@ -4,8 +4,12 @@ import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { workspacePath } from "../../../_console/components/Workspace";
-import { lastChange, orgLists, type OrgList } from "../../../_console/lib/workspaceData";
+import { lastChange, type OrgList } from "../../../_console/lib/workspaceData";
+import { fetchMasterData } from "../../../_console/lib/masterDataApi";
+import { useResource } from "../../../_console/lib/useResource";
 import { ChangeAdminDialog } from "../../../_console/components/ChangeAdminDialog";
+import { EditOrganisationDialog, MONTHS, setOrganisationActive } from "../../../_console/components/EditOrganisationDialog";
+import { useAllAdminChanges, useAuthForUsers } from "../../../_console/lib/orgAdminApi";
 import { DataTable } from "../../../_console/components/DataTable";
 import { ExportMenu } from "../../../_console/components/ExportMenu";
 import {
@@ -22,13 +26,13 @@ import {
   Legend,
   Notice,
   PageHeader,
-  PendingAction,
   Person,
   Presets,
   Skeleton,
 } from "../../../_console/components/ui";
-import { formatCompactMoney, formatDate, formatDateTime, formatNumber, initials } from "../../../_console/lib/format";
-import { adminAuth, changeReason, lastTwelveMonths, orgMetrics, orgPeople, type SampleRm } from "../../../_console/lib/sampleData";
+import { formatMoney, formatDate, formatDateTime, formatNumber, initials } from "../../../_console/lib/format";
+import { adminAuth as sampleAdminAuth, changeReason, lastTwelveMonths, type SampleRm } from "../../../_console/lib/sampleData";
+import { metricsFor, peopleFor, useOrgMetrics, useOrgPeople } from "../../../_console/lib/metricsData";
 import {
   currentAdmin,
   joinOrganisations,
@@ -63,18 +67,35 @@ export default function SuperAdminOrganisationDetailPage() {
   const orgs = useOrganisations();
   const admins = useAdmins();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState("");
+  const adminChangeLog = useAllAdminChanges();
   const [periodId, setPeriodId] = useState<PeriodId>("last-12");
 
   const row = useMemo(() => joinOrganisations(orgs.data, admins.data).find((item) => item.id === orgId), [orgs.data, admins.data, orgId]);
   const loading = orgs.isLoading || admins.isLoading;
   const admin = useMemo(() => (row ? currentAdmin(row) : null), [row]);
-  const metrics = row ? orgMetrics(row.id) : null;
-  const people = useMemo(() => (row ? orgPeople(row.id) : []), [row]);
-  const auth = admin ? adminAuth(admin) : null;
-  const lists = useMemo(() => (row ? orgLists(row.id, admin?.name || admin?.email) : []), [row, admin]);
+  const realMetrics = useOrgMetrics(row && !row.id.startsWith("sample-") ? row.id : null);
+  const realPeople = useOrgPeople(row && !row.id.startsWith("sample-") ? row.id : null);
+  const metrics = row ? metricsFor(row.id, realMetrics.data) : null;
+  const people = useMemo(() => (row ? peopleFor(row.id, realPeople.data) : []), [row, realPeople.data]);
+  // Same sign-in/MFA source as the super admin Admins page (Cognito + request log).
+  const authPairs = useMemo(() => (row && admin && !row.id.startsWith("sample-") ? [{ orgId: row.id, userId: admin.id }] : []), [row, admin]);
+  const realAuth = useAuthForUsers(authPairs);
+  const auth = useMemo(() => {
+    if (!admin) return null;
+    const real = realAuth.data?.[admin.id];
+    if (real) return { phone: real.phone ?? "", mfa: real.mfa_enabled, lastLogin: real.last_login };
+    return sampleAdminAuth(admin);
+  }, [admin, realAuth.data]);
+  // Same data-settings API as the workspace Data settings page.
+  const realOrgId = row && !row.id.startsWith("sample-") ? row.id : null;
+  const masterData = useResource(realOrgId ? `master-data:${realOrgId}` : null, () => fetchMasterData(realOrgId!));
+  const lists: OrgList[] = masterData.data ?? [];
   const months = useMemo(() => lastTwelveMonths(), []);
   const shown = PERIOD_MONTHS[periodId];
-  const kpi = (value: number | undefined, money = false) => (metrics ? (money ? formatCompactMoney(value) : formatNumber(value)) : "—");
+  const kpi = (value: number | undefined, money = false) => (metrics ? (money ? formatMoney(value) : formatNumber(value)) : "—");
   const kpiHint = (text: string) => (metrics ? text : <ApiPending>{TOTALS}</ApiPending>);
 
   // Each admin's tenure runs until the next admin was invited.
@@ -129,7 +150,32 @@ export default function SuperAdminOrganisationDetailPage() {
             <button type="button" className="cpc-btn" onClick={() => setDialogOpen(true)} disabled={!row}>
               {admin ? "Change admin" : "Invite admin"}
             </button>
-            <PendingAction reason="Editing an organisation needs an organisation update endpoint">Edit details</PendingAction>
+            <button type="button" className="cpc-btn" onClick={() => setEditOpen(true)} disabled={!row}>
+              Edit details
+            </button>
+            <button
+              type="button"
+              className={row?.isActive === false ? "cpc-btn" : "cpc-btn cpc-btn-danger"}
+              disabled={!row || statusBusy}
+              onClick={async () => {
+                if (!row) return;
+                const reactivate = row.isActive === false;
+                const reason = window.prompt(reactivate ? `Reactivate ${row.name}? Reason (optional):` : `Suspend ${row.name}? Its users will lose access. Reason:`);
+                if (reason === null) return;
+                setStatusBusy(true);
+                setStatusError("");
+                try {
+                  await setOrganisationActive(row.id, reactivate, reason);
+                } catch (cause) {
+                  setStatusError(cause instanceof Error ? cause.message : "Couldn't change the status");
+                } finally {
+                  setStatusBusy(false);
+                }
+              }}
+            >
+              {row?.isActive === false ? "Reactivate" : "Suspend"}
+            </button>
+            {statusError ? <span role="alert" className="cpc-small" style={{ color: "#b42318" }}>{statusError}</span> : null}
             <ExportMenu
               label="Export summary"
               build={() => ({
@@ -209,12 +255,12 @@ export default function SuperAdminOrganisationDetailPage() {
                 <dt>Admin since</dt>
                 <dd>{formatDate(admin.createdAt)}</dd>
                 <dt>Phone</dt>
-                <dd className={auth ? undefined : "cpc-muted"}>{auth?.phone ?? "—"}</dd>
+                <dd className={auth?.phone ? undefined : "cpc-muted"}>{auth?.phone || "Not set"}</dd>
                 <dt>Last login</dt>
                 <dd className={auth?.lastLogin ? undefined : "cpc-muted"}>{auth?.lastLogin ? formatDateTime(auth.lastLogin) : "—"}</dd>
                 <dt>MFA</dt>
                 <dd>
-                  {auth ? (
+                  {auth && auth.mfa != null ? (
                     <Badge tone={auth.mfa ? "green" : "amber"} dot>
                       {auth.mfa ? "On" : "Off"}
                     </Badge>
@@ -228,7 +274,14 @@ export default function SuperAdminOrganisationDetailPage() {
             <EmptyState title="No admin yet">Invite someone to run this organisation.</EmptyState>
           )}
         </Card>
-        <Card title="Organisation details" actions={<PendingAction small reason="Needs an organisation update endpoint">Edit</PendingAction>}>
+        <Card
+          title="Organisation details"
+          actions={
+            <button type="button" className="cpc-btn cpc-btn-sm" onClick={() => setEditOpen(true)} disabled={!row}>
+              Edit
+            </button>
+          }
+        >
           {loading ? (
             <Skeleton height="6em" />
           ) : (
@@ -242,9 +295,15 @@ export default function SuperAdminOrganisationDetailPage() {
               <dt>Phone</dt>
               <dd>{row?.contactNumber || "—"}</dd>
               <dt>Time zone</dt>
-              <dd className={metrics && row?.state ? undefined : "cpc-muted"}>{metrics && row?.state ? TIME_ZONES[row.state] ?? "Australia/Sydney" : "—"}</dd>
+              <dd className={row?.timeZone || (metrics && row?.state) ? undefined : "cpc-muted"}>
+                {row?.timeZone || (metrics && row?.state ? TIME_ZONES[row.state] ?? "Australia/Sydney" : "—")}
+              </dd>
               <dt>FY starts</dt>
-              <dd>1 July</dd>
+              <dd>1 {MONTHS[(row?.fyStartMonth ?? 7) - 1] ?? "July"}</dd>
+              <dt>Storage limit</dt>
+              <dd className={row?.storageLimitGb != null ? undefined : "cpc-muted"}>{row?.storageLimitGb != null ? `${formatNumber(row.storageLimitGb)} GB` : "Not set"}</dd>
+              <dt>Trial ends</dt>
+              <dd className={row?.trialEndsAt ? undefined : "cpc-muted"}>{row?.trialEndsAt ? formatDate(row.trialEndsAt) : "Not set"}</dd>
             </dl>
           )}
         </Card>
@@ -262,6 +321,11 @@ export default function SuperAdminOrganisationDetailPage() {
             <EmptyState title="No growth data yet">Monthly client and equity totals appear once the organisation totals API is available.</EmptyState>
           )}
         </Card>
+      </div>
+
+      {/* Full width on its own row: inside the two-up grid the five numeric
+          columns ran past the card on narrower screens and Equity was clipped. */}
+      <div className="cpc-people-table">
         <Card flush title="People" meta="RMs and the accountants under them">
           <DataTable<SampleRm>
             caption="Relationship managers"
@@ -275,7 +339,7 @@ export default function SuperAdminOrganisationDetailPage() {
               { id: "acc", header: "Accountants", align: "right", cell: (item) => formatNumber(item.accountants), sortValue: (item) => item.accountants },
               { id: "clients", header: "Clients", align: "right", cell: (item) => formatNumber(item.clients), sortValue: (item) => item.clients },
               { id: "props", header: "Properties", align: "right", cell: (item) => formatNumber(item.properties), sortValue: (item) => item.properties },
-              { id: "equity", header: "Equity", align: "right", cell: (item) => formatCompactMoney(item.equity), sortValue: (item) => item.equity },
+              { id: "equity", header: "Equity", align: "right", cell: (item) => formatMoney(item.equity), sortValue: (item) => item.equity },
             ]}
           />
         </Card>
@@ -293,10 +357,14 @@ export default function SuperAdminOrganisationDetailPage() {
       >
         <DataTable<OrgList>
           caption="Lists in use"
-          loading={loading}
+          loading={loading || (Boolean(realOrgId) && masterData.isLoading)}
           rows={lists}
           rowKey={(list) => list.id}
-          empty={<EmptyState title="No lists yet">This organisation&apos;s lists appear here once the data-settings API is connected.</EmptyState>}
+          empty={masterData.error ? (
+              <EmptyState title="Couldn't load lists">{masterData.error instanceof Error ? masterData.error.message : "Try again shortly."}</EmptyState>
+            ) : (
+              <EmptyState title="No lists yet">This organisation has no data-settings lists.</EmptyState>
+            )}
           columns={[
             {
               id: "list",
@@ -386,11 +454,23 @@ export default function SuperAdminOrganisationDetailPage() {
             {
               id: "reason",
               header: "Reason",
-              cell: (a) => <span className="cpc-muted">{a.isCurrent ? "—" : changeReason(a.id) ?? "—"}</span>,
+              cell: (a) => {
+                // A recorded change whose previous admin is this person carries the real reason.
+                const recorded = adminChangeLog.data?.find(
+                  (c) => c.org_id === orgId && (c.previous_admin_user_id === a.id || c.previous_admin_email?.toLowerCase() === a.email.toLowerCase()),
+                );
+                if (recorded) {
+                  const action = recorded.previous_admin_action === "deactivated" ? "deactivated" : recorded.previous_admin_action === "kept" ? "kept" : "";
+                  return <span className="cpc-muted">{[recorded.reason, action && `previous admin ${action}`].filter(Boolean).join(" · ") || "—"}</span>;
+                }
+                return <span className="cpc-muted">{a.isCurrent ? "—" : changeReason(a.id) ?? "—"}</span>;
+              },
             },
           ]}
         />
       </Card>
+
+      <EditOrganisationDialog open={editOpen} onClose={() => setEditOpen(false)} organisation={row ?? null} />
 
       <ChangeAdminDialog
         open={dialogOpen}

@@ -18,7 +18,12 @@ export async function GET(req: Request) {
     const accessToken = getCoreApiBearerFromRequest(req, idToken);
 
     return NextResponse.json({
-      organizations: await listCoreOrganizations(accessToken),
+      // ?include_inactive=true (super admin only, enforced upstream) keeps
+      // suspended organisations listed so they can be reactivated.
+      organizations: await listCoreOrganizations(accessToken, {
+        includeInactive:
+          new URL(req.url).searchParams.get("include_inactive") === "true",
+      }),
     });
   } catch (error) {
     console.error(error);

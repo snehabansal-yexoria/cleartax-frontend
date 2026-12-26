@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -296,6 +298,7 @@ export default function CapitalGainPage() {
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
       } as Parameters<typeof worker.set>[0];
       await worker.set(options).from(pdfRef.current).save();
+      recordExport({ what: `Capital gain — ${propertyName}`, format: "pdf" });
     } catch {
       window.print();
     } finally {

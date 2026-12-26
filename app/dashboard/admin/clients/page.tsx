@@ -7,6 +7,7 @@ import ExportMenu from "../_components/ExportMenu";
 import Pagination, { usePagination } from "../_components/Pagination";
 import { PortalDashboardSkeleton } from "../../../components/PortalSkeletons";
 import { displayDateAU } from "@/src/lib/dates";
+import { resendInvite, type OrgUser } from "../../_console/lib/orgAdminApi";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -37,33 +38,24 @@ interface ClientData {
   entities: number | string;
   transactions: number | string;
   portfolioValue: string;
+  portfolioAmount: number | null;
   unclassified: number | string;
   documents: number | string;
   avatarBg: string;
   avatar: string;
+  /** users.id of the org member (needed for resend-invite); null if not yet a member. */
+  userId: string | null;
+  invitedBy?: string;
 }
 
-const FIRST_NAMES = [
-  "Emily", "James", "Sophia", "Michael", "Jessica", "David", "Sarah", "Thomas", "John", "Olivia",
-  "Robert", "Maria", "William", "Linda", "Richard", "Barbara", "Joseph", "Susan", "Charles", "Margaret",
-  "Daniel", "Patricia", "Matthew", "Jennifer", "Anthony", "Elizabeth", "Mark", "Dorothy", "Donald", "Lisa",
-  "Steven", "Nancy", "Paul", "Karen", "Andrew", "Betty", "Joshua", "Helen", "Kenneth", "Sandra"
-];
-
-const LAST_NAMES = [
-  "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Rodriguez", "Martinez",
-  "Hernandez", "Lopez", "Gonzalez", "Wilson", "Anderson", "Thomas", "Taylor", "Moore", "Jackson", "Martin",
-  "Lee", "Perez", "Thompson", "White", "Harris", "Sanchez", "Clark", "Ramirez", "Lewis", "Robinson",
-  "Walker", "Young", "Allen", "King", "Wright", "Scott", "Torres", "Nguyen", "Hill", "Flores"
-];
-
-const ACCOUNTANTS = [
-  { name: "Akash Sharma", avatar: "AK", bg: "bg-blue-100 text-blue-800" },
-  { name: "Satnam Singh", avatar: "SN", bg: "bg-teal-100 text-teal-800" },
-  { name: "Priya Rajan", avatar: "PR", bg: "bg-purple-100 text-purple-800" },
-  { name: "Jessica Tran", avatar: "JT", bg: "bg-indigo-100 text-indigo-800" },
-  { name: "Michael Chen", avatar: "MC", bg: "bg-amber-100 text-amber-800" }
-];
+interface RecentTxn {
+  id: string;
+  invoiceDate: string;
+  description: string | null;
+  categoryName: string;
+  type: string;
+  grossAmount: number;
+}
 
 const AVATAR_BGS = [
   "bg-purple-100 text-purple-700",
@@ -75,168 +67,46 @@ const AVATAR_BGS = [
   "bg-pink-100 text-pink-700"
 ];
 
-// Generates exactly 84 mock clients (71 Registered, 13 Pending)
-const generateMockClients = (): ClientData[] => {
-  const list: ClientData[] = [
-    {
-      id: "sneha-bansal",
-      name: "Sneha Bansal",
-      email: "sneha@email.com",
-      status: "Registered",
-      accountant: "Akash Sharma",
-      accountantAvatar: "AK",
-      accountantBg: "bg-blue-100 text-blue-800",
-      properties: 8,
-      entities: 4,
-      transactions: 312,
-      portfolioValue: "$7.2M",
-      unclassified: 24,
-      documents: 18,
-      avatarBg: "bg-purple-100 text-purple-700",
-      avatar: "SB"
-    },
-    {
-      id: "raj-patel",
-      name: "Raj Patel",
-      email: "raj@email.com",
-      status: "Registered",
-      accountant: "Satnam Singh",
-      accountantAvatar: "SN",
-      accountantBg: "bg-teal-100 text-teal-800",
-      properties: 6,
-      entities: 3,
-      transactions: 248,
-      portfolioValue: "$5.8M",
-      unclassified: 11,
-      documents: 14,
-      avatarBg: "bg-blue-100 text-blue-700",
-      avatar: "RP"
-    },
-    {
-      id: "li-chen",
-      name: "Li Chen",
-      email: "li@email.com",
-      status: "Registered",
-      accountant: "Priya Rajan",
-      accountantAvatar: "PR",
-      accountantBg: "bg-purple-100 text-purple-800",
-      properties: 5,
-      entities: 5,
-      transactions: 196,
-      portfolioValue: "$4.9M",
-      unclassified: 0,
-      documents: 22,
-      avatarBg: "bg-emerald-100 text-emerald-700",
-      avatar: "LC"
-    },
-    {
-      id: "mark-williams",
-      name: "Mark Williams",
-      email: "mark@email.com",
-      status: "Registered",
-      accountant: "Akash Sharma",
-      accountantAvatar: "AK",
-      accountantBg: "bg-blue-100 text-blue-800",
-      properties: 4,
-      entities: 2,
-      transactions: 144,
-      portfolioValue: "$3.6M",
-      unclassified: 7,
-      documents: 9,
-      avatarBg: "bg-amber-100 text-amber-700",
-      avatar: "MW"
-    },
-    {
-      id: "david-kim",
-      name: "David Kim",
-      email: "david@email.com",
-      status: "Pending",
-      accountant: "—",
-      properties: "—",
-      entities: "—",
-      transactions: "—",
-      portfolioValue: "—",
-      unclassified: "—",
-      documents: "—",
-      avatarBg: "bg-rose-100 text-rose-700",
-      avatar: "DK"
-    }
-  ];
+interface OrgReportClient {
+  id: string;
+  name: string;
+  email: string;
+  isActive: boolean;
+  accountant: string;
+  entities: number;
+  properties: number;
+  value: number;
+  transactions: number;
+  toReview: number;
+  documents: number;
+}
 
-  let pendingCreated = 1;
-  let registeredCreated = 4;
+const initialsOf = (name: string, email: string) =>
+  name
+    ? name
+        .split(" ")
+        .filter(Boolean)
+        .map((n) => n[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : email.slice(0, 2).toUpperCase();
 
-  for (let i = 5; i < 84; i++) {
-    let status: "Registered" | "Pending" = "Registered";
-    if (pendingCreated < 13 && (i % 6 === 0 || registeredCreated >= 71)) {
-      status = "Pending";
-      pendingCreated++;
-    } else {
-      registeredCreated++;
-    }
-
-    const first = FIRST_NAMES[i % FIRST_NAMES.length];
-    const last = LAST_NAMES[(i * 3) % LAST_NAMES.length];
-    const name = `${first} ${last}`;
-    const email = `${first.toLowerCase()}.${last.toLowerCase()}@email.com`;
-    const id = `${first.toLowerCase()}-${last.toLowerCase()}-${i}`;
-    const avatar = `${first[0]}${last[0]}`;
-    const avatarBg = AVATAR_BGS[i % AVATAR_BGS.length];
-
-    if (status === "Pending") {
-      list.push({
-        id,
-        name,
-        email,
-        status,
-        accountant: "—",
-        properties: "—",
-        entities: "—",
-        transactions: "—",
-        portfolioValue: "—",
-        unclassified: "—",
-        documents: "—",
-        avatarBg,
-        avatar
-      });
-    } else {
-      const acc = ACCOUNTANTS[i % ACCOUNTANTS.length];
-      const properties = (i % 4) + 1; // avg around 2.5 properties/client
-      const entities = (i % 3) + 1;
-      const transactions = (i % 120) + 40;
-      const valueVal = ((i % 8) + 0.6).toFixed(1);
-      const portfolioValue = `$${valueVal}M`;
-      const unclassifiedOptions = [0, 0, 1, 2, 4, 6, 8, 12, 18, 25];
-      const unclassified = unclassifiedOptions[i % unclassifiedOptions.length];
-      const documents = (i % 12) + 4;
-
-      list.push({
-        id,
-        name,
-        email,
-        status,
-        accountant: acc.name,
-        accountantAvatar: acc.avatar,
-        accountantBg: acc.bg,
-        properties,
-        entities,
-        transactions,
-        portfolioValue,
-        unclassified,
-        documents,
-        avatarBg,
-        avatar
-      });
-    }
-  }
-
-  return list;
-};
+/** Exact to the cent; never rounded or abbreviated. */
+const exactMoney = (value: number) =>
+  `${value < 0 ? "-" : ""}$${Math.abs(value).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 interface Toast {
   id: string;
   message: string;
   type: "success" | "info" | "error";
+}
+
+function accountantFields(name: string | null) {
+  const trimmed = name?.trim();
+  return trimmed
+    ? { accountant: trimmed, accountantAvatar: initialsOf(trimmed, ""), accountantBg: "bg-blue-100 text-blue-800" }
+    : { accountant: "Unassigned", accountantAvatar: "", accountantBg: "" };
 }
 
 export default function ClientsPage() {
@@ -248,10 +118,15 @@ export default function ClientsPage() {
   const [propertiesFilter, setPropertiesFilter] = useState<"All" | "1-2" | "3-4" | "5+">("All");
   const [portfolioFilter, setPortfolioFilter] = useState<"All" | "lt2" | "2to5" | "gt5">("All");
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Drawer details state
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [selectedClient, setSelectedClient] = useState<ClientData | null>(null);
+  const [orgId, setOrgId] = useState<string | null>(null);
+  const [resending, setResending] = useState<string | null>(null);
+  const [recentTxns, setRecentTxns] = useState<RecentTxn[] | null>(null);
+  const [recentError, setRecentError] = useState<string | null>(null);
 
   // Toast notifications state
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -267,80 +142,92 @@ export default function ClientsPage() {
   useEffect(() => {
     async function loadClients() {
       try {
-        const initialMockList = generateMockClients();
         const session = (await getSession()) as SessionWithIdToken | null;
         if (!session) {
-          setClients(initialMockList);
-          setIsLoading(false);
+          setLoadError("Your session has expired. Please sign in again.");
           return;
         }
-
         const token = session.getIdToken().getJwtToken();
-        const res = await fetch("/api/users/me/invited", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const headers = { Authorization: `Bearer ${token}` };
 
-        if (res.ok) {
-          const data = await res.json();
-          const invitedUsers: InvitedUser[] = data.users || [];
+        // Registered clients and their holdings: core API orgreports
+        // (GET /orgs/{orgId}/reports/clients). Pending invites still come
+        // from the invited-users list, since they are not org members yet.
+        const meRes = await fetch("/api/users/me", { headers });
+        const me = meRes.ok ? await meRes.json() : null;
+        const orgId: string | undefined = me?.orgId || me?.organization?.id || me?.org_id;
+        if (!orgId) throw new Error("Couldn't work out your organisation");
 
-          // Filter out users with role 'client'
-          const dbClients = invitedUsers.filter(
-            (user) => user.role.toLowerCase() === "client"
-          );
-
-          // Merge dynamic database clients with mock clients
-          const currentMockList = [...initialMockList];
-          dbClients.forEach((dbCli) => {
-            const alreadyExists = currentMockList.some(
-              (mock) => mock.email.toLowerCase() === dbCli.email.toLowerCase()
-            );
-
-            if (!alreadyExists) {
-              const initials = dbCli.name
-                ? dbCli.name
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()
-                : dbCli.email.slice(0, 2).toUpperCase();
-
-              const seed = dbCli.email.length;
-              const status = dbCli.status === "ACCEPTED" ? "Registered" : "Pending";
-              const isPending = status === "Pending";
-
-              const acc = ACCOUNTANTS[seed % ACCOUNTANTS.length];
-              const avatarBg = AVATAR_BGS[seed % AVATAR_BGS.length];
-
-              currentMockList.unshift({
-                id: dbCli.id,
-                name: dbCli.name || "Onboarding Client",
-                email: dbCli.email,
-                status: status,
-                accountant: isPending ? "—" : acc.name,
-                accountantAvatar: isPending ? "" : acc.avatar,
-                accountantBg: isPending ? "" : acc.bg,
-                properties: isPending ? "—" : (seed % 5) + 1,
-                entities: isPending ? "—" : (seed % 3) + 1,
-                transactions: isPending ? "—" : (seed % 100) + 40,
-                portfolioValue: isPending ? "—" : `$${((seed % 6) + 1.5).toFixed(1)}M`,
-                unclassified: isPending ? "—" : seed % 12,
-                documents: isPending ? "—" : (seed % 10) + 4,
-                avatarBg: avatarBg,
-                avatar: initials,
-              });
-            }
-          });
-          setClients(currentMockList);
-        } else {
-          setClients(initialMockList);
+        setOrgId(orgId);
+        const [reportRes, invitedRes, usersRes] = await Promise.all([
+          fetch(`/api/orgs/${encodeURIComponent(orgId)}/reports/clients`, { headers }),
+          fetch("/api/users/me/invited", { headers }),
+          fetch(`/api/orgs/${encodeURIComponent(orgId)}/users`, { headers }),
+        ]);
+        // Account status per member, the same source the Access control page
+        // uses: a client who was invited but never set a password is "invited".
+        const members = new Map<string, OrgUser>();
+        if (usersRes.ok) {
+          const data: { items?: OrgUser[] } = await usersRes.json().catch(() => ({}));
+          for (const u of data.items ?? []) members.set(u.email.toLowerCase(), u);
         }
+        if (!reportRes.ok) {
+          const body = await reportRes.json().catch(() => ({}));
+          throw new Error(body.error || `Failed to load clients (${reportRes.status})`);
+        }
+        const report: { items: OrgReportClient[] } = await reportRes.json();
+        const list: ClientData[] = report.items.map((c, i) => ({
+          id: c.id,
+          name: c.name,
+          email: c.email,
+          status: members.get(c.email.toLowerCase())?.status === "invited" ? "Pending" : "Registered",
+          userId: members.get(c.email.toLowerCase())?.id ?? c.id,
+          ...accountantFields(c.accountant || members.get(c.email.toLowerCase())?.assigned_accountant_name || null),
+          properties: c.properties,
+          entities: c.entities,
+          transactions: c.transactions,
+          portfolioValue: exactMoney(c.value),
+          portfolioAmount: c.value,
+          unclassified: c.toReview,
+          documents: c.documents,
+          avatarBg: AVATAR_BGS[i % AVATAR_BGS.length],
+          avatar: initialsOf(c.name, c.email),
+        }));
+
+        if (invitedRes.ok) {
+          const data = await invitedRes.json();
+          const invitedUsers: InvitedUser[] = data.users || [];
+          const known = new Set(list.map((c) => c.email.toLowerCase()));
+          invitedUsers
+            .filter((u) => u.role.toLowerCase() === "client" && u.status !== "ACCEPTED" && !known.has(u.email.toLowerCase()))
+            .forEach((u, i) => {
+              list.push({
+                id: u.id,
+                name: u.name || "Onboarding Client",
+                email: u.email,
+                status: "Pending",
+                userId: members.get(u.email.toLowerCase())?.id ?? null,
+                invitedBy: u.invitedByEmail || undefined,
+                // Invitees are already org members (status "invited"), so the
+                // users list carries their assigned accountant.
+                ...accountantFields(members.get(u.email.toLowerCase())?.assigned_accountant_name ?? null),
+                properties: "—",
+                entities: "—",
+                transactions: "—",
+                portfolioValue: "—",
+                portfolioAmount: null,
+                unclassified: "—",
+                documents: "—",
+                avatarBg: AVATAR_BGS[i % AVATAR_BGS.length],
+                avatar: initialsOf(u.name, u.email),
+              });
+            });
+        }
+        setClients(list);
+        setLoadError(null);
       } catch (err) {
         console.error("Failed to load clients:", err);
-        setClients(generateMockClients());
+        setLoadError(err instanceof Error ? err.message : "Failed to load clients");
       } finally {
         setIsLoading(false);
       }
@@ -360,15 +247,9 @@ export default function ClientsPage() {
     const totalProps = registeredClients.reduce((acc, c) => acc + (typeof c.properties === "number" ? c.properties : 0), 0);
     const avgProps = registered ? (totalProps / registered).toFixed(1) : "0.0";
 
-    // Extract millions value e.g. "$7.2M" -> 7.2
-    const totalPortfolio = clients.reduce((acc, c) => {
-      if (c.portfolioValue && c.portfolioValue !== "—") {
-        const val = parseFloat(c.portfolioValue.replace(/[^0-9.]/g, ""));
-        return acc + (isNaN(val) ? 0 : val);
-      }
-      return acc;
-    }, 0);
-    const avgPortfolio = total ? (totalPortfolio / total).toFixed(1) : "0.0";
+    const valued = clients.filter((c) => c.portfolioAmount != null);
+    const totalPortfolio = valued.reduce((acc, c) => acc + (c.portfolioAmount ?? 0), 0);
+    const avgPortfolio = exactMoney(valued.length ? totalPortfolio / valued.length : 0);
 
     return {
       total,
@@ -383,6 +264,40 @@ export default function ClientsPage() {
   const handleClientClick = (client: ClientData) => {
     setSelectedClient(client);
     setIsDrawerOpen(true);
+    setRecentTxns(null);
+    setRecentError(null);
+    if (client.status !== "Registered") return;
+    (async () => {
+      try {
+        const session = (await getSession()) as SessionWithIdToken | null;
+        if (!session) throw new Error("Your session has expired.");
+        const res = await fetch(
+          `/api/transactions?client_id=${encodeURIComponent(client.id)}&limit=5&sort=date&dir=desc`,
+          { headers: { Authorization: `Bearer ${session.getIdToken().getJwtToken()}` } },
+        );
+        if (!res.ok) throw new Error(`Couldn't load transactions (${res.status})`);
+        const data: { items?: RecentTxn[] } = await res.json();
+        setRecentTxns(data.items ?? []);
+      } catch (err) {
+        setRecentError(err instanceof Error ? err.message : "Couldn't load transactions");
+      }
+    })();
+  };
+
+  const handleResend = async (client: ClientData) => {
+    if (!orgId || !client.userId) {
+      triggerToast(`Can't resend: ${client.email} has no account in this organisation yet`, "error");
+      return;
+    }
+    setResending(client.email);
+    try {
+      await resendInvite(orgId, client.userId);
+      triggerToast(`Invitation email resent to ${client.email}`);
+    } catch (err) {
+      triggerToast(err instanceof Error ? err.message : "Couldn't resend the invitation", "error");
+    } finally {
+      setResending(null);
+    }
   };
 
   // Filter list based on active view tab, search input, and filter status dropdown
@@ -408,8 +323,8 @@ export default function ClientsPage() {
         if (propertiesFilter === "5+" && props < 5) return false;
       }
       if (portfolioFilter !== "All") {
-        const value = parseFloat(String(client.portfolioValue).replace(/[^0-9.]/g, ""));
-        if (!Number.isFinite(value)) return false;
+        if (client.portfolioAmount == null) return false;
+        const value = client.portfolioAmount / 1_000_000; // bands are in $M
         if (portfolioFilter === "lt2" && value >= 2) return false;
         if (portfolioFilter === "2to5" && (value < 2 || value > 5)) return false;
         if (portfolioFilter === "gt5" && value <= 5) return false;
@@ -446,6 +361,11 @@ export default function ClientsPage() {
 
   return (
     <div className="flex flex-col gap-8 pb-12 w-full animate-fade-in font-sans relative">
+      {loadError ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <strong className="font-semibold">Couldn&apos;t load clients.</strong> {loadError}
+        </div>
+      ) : null}
       <style dangerouslySetInnerHTML={{__html: `
         @keyframes slideInRight {
           from { transform: translateX(100%); }
@@ -520,7 +440,7 @@ export default function ClientsPage() {
 
         <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.05)] transition hover:shadow-md hover:translate-y-[-2px] duration-200">
           <p className="!text-[11.5px] font-bold text-slate-400 uppercase tracking-wider font-sans">Avg portfolio / client</p>
-          <span className="!text-[28px] font-semibold mt-1.5 block text-slate-900">${stats.avgPortfolio}M</span>
+          <span className="!text-[28px] font-semibold mt-1.5 block text-slate-900">{stats.avgPortfolio}</span>
           <p className="!text-[12px] text-slate-500 mt-1">Across all clients</p>
         </div>
       </div>
@@ -698,7 +618,7 @@ export default function ClientsPage() {
                       </span>
                     </td>
                     <td className="py-3 px-6">
-                      {client.status === "Pending" ? (
+                      {client.status === "Pending" && client.accountant === "Unassigned" ? (
                         <span className="text-slate-400 font-sans">—</span>
                       ) : (
                         <div className="flex items-center gap-2">
@@ -717,8 +637,9 @@ export default function ClientsPage() {
                     <td className="py-3 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                       {client.status === "Pending" ? (
                         <button
-                          onClick={() => triggerToast(`Invitation link resent to ${client.email}`)}
-                          className="h-8 px-3 whitespace-nowrap border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer font-sans"
+                          onClick={() => handleResend(client)}
+                          disabled={resending === client.email}
+                          className="disabled:opacity-50 h-8 px-3 whitespace-nowrap border border-slate-200 hover:bg-slate-50 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer font-sans"
                         >
                           Resend invite
                         </button>
@@ -792,7 +713,7 @@ export default function ClientsPage() {
                   </div>
                   <div>
                     <span className="text-[11px] font-semibold text-slate-400 block">Assigned Accountant</span>
-                    {selectedClient.status === "Pending" ? (
+                    {selectedClient.status === "Pending" && selectedClient.accountant === "Unassigned" ? (
                       <span className="text-xs font-semibold text-slate-500 block mt-1.5">—</span>
                     ) : (
                       <div className="flex items-center gap-1.5 mt-1">
@@ -811,29 +732,21 @@ export default function ClientsPage() {
                 <div className="border border-slate-200 rounded-xl p-5 flex flex-col gap-4">
                   <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Onboarding Progress</h3>
                   <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500">Invitation Link</span>
-                      <span className="text-blue-600 font-semibold cursor-pointer hover:underline" onClick={() => {
-                        navigator.clipboard.writeText(`https://clearportfolio.com/invite/client?id=${selectedClient.id}`);
-                        triggerToast("Invitation link copied to clipboard");
-                      }}>
-                        Copy invitation link
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500">Invited By</span>
-                      <span className="font-semibold text-slate-800">Sunrise Admin</span>
-                    </div>
+                    {selectedClient.invitedBy ? (
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-500">Invited By</span>
+                        <span className="font-semibold text-slate-800">{selectedClient.invitedBy}</span>
+                      </div>
+                    ) : null}
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Status</span>
                       <span className="font-bold text-orange-600 bg-orange-50 px-2 py-0.5 rounded">Awaiting signup</span>
                     </div>
                     <div className="mt-4">
                       <button
-                        onClick={() => {
-                          triggerToast(`Resending invitation email to ${selectedClient.email}`);
-                        }}
-                        className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition"
+                        onClick={() => handleResend(selectedClient)}
+                        disabled={resending === selectedClient.email}
+                        className="disabled:opacity-50 w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition"
                       >
                         Resend Invitation Email
                       </button>
@@ -866,7 +779,7 @@ export default function ClientsPage() {
                   <div className="flex flex-col gap-3">
                     <div className="flex justify-between items-center">
                       <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider font-sans">Recent Transactions</h3>
-                      <span className="text-xs text-blue-600 font-semibold hover:underline cursor-pointer">View All</span>
+                      <Link href={`/dashboard/admin/transactions?client_id=${encodeURIComponent(selectedClient.id)}`} className="text-xs text-blue-600 font-semibold hover:underline cursor-pointer">View All</Link>
                     </div>
                     <div className="border border-slate-100 rounded-xl overflow-hidden">
                       <table className="w-full text-xs text-left border-collapse">
@@ -879,18 +792,27 @@ export default function ClientsPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-slate-700">
-                          {[
-                            { date: "12 Jun 2026", desc: "Rental income — Unit 4B", cat: "Rental Income", amt: "+$2,450.00", pos: true },
-                            { date: "10 Jun 2026", desc: "Plumbing repair invoice", cat: "Maintenance", amt: "-$320.00", pos: false },
-                            { date: "08 Jun 2026", desc: "Council rates Q4", cat: "Rates & Taxes", amt: "-$840.00", pos: false }
-                          ].map((tx, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50/50">
-                              <td className="py-2.5 px-4 font-medium text-slate-400 font-sans">{displayDateAU(tx.date)}</td>
-                              <td className="py-2.5 px-4 font-semibold text-slate-800 font-sans">{tx.desc}</td>
-                              <td className="py-2.5 px-4 font-sans"><span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">{tx.cat}</span></td>
-                              <td className={`py-2.5 px-4 text-right font-bold font-sans ${tx.pos ? "text-emerald-600" : "text-slate-800"}`}>{tx.amt}</td>
-                            </tr>
-                          ))}
+                          {recentError ? (
+                            <tr><td colSpan={4} className="py-3 px-4 text-red-600 font-sans">{recentError}</td></tr>
+                          ) : recentTxns === null ? (
+                            <tr><td colSpan={4} className="py-3 px-4 text-slate-400 font-sans">Loading…</td></tr>
+                          ) : recentTxns.length === 0 ? (
+                            <tr><td colSpan={4} className="py-3 px-4 text-slate-400 font-sans">No transactions yet</td></tr>
+                          ) : (
+                            recentTxns.map((tx) => {
+                              const pos = tx.type === "revenue";
+                              return (
+                                <tr key={tx.id} className="hover:bg-slate-50/50">
+                                  <td className="py-2.5 px-4 font-medium text-slate-400 font-sans">{displayDateAU(tx.invoiceDate)}</td>
+                                  <td className="py-2.5 px-4 font-semibold text-slate-800 font-sans">{tx.description || "—"}</td>
+                                  <td className="py-2.5 px-4 font-sans"><span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">{tx.categoryName || "—"}</span></td>
+                                  <td className={`py-2.5 px-4 text-right font-bold font-sans ${pos ? "text-emerald-600" : "text-slate-800"}`}>
+                                    {pos ? "+" : ""}{exactMoney(pos ? Math.abs(tx.grossAmount) : tx.type === "expense" ? -Math.abs(tx.grossAmount) : tx.grossAmount)}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
                         </tbody>
                       </table>
                     </div>
@@ -908,12 +830,12 @@ export default function ClientsPage() {
                 Close Drawer
               </button>
               {selectedClient.status === "Registered" && (
-                <button
-                  onClick={() => triggerToast(`Simulating detailed report generation for ${selectedClient.name}...`, "info")}
-                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition"
+                <Link
+                  href={`/dashboard/admin/transactions?client_id=${encodeURIComponent(selectedClient.id)}`}
+                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-lg transition text-center"
                 >
-                  Generate Report
-                </button>
+                  View transactions
+                </Link>
               )}
             </div>
           </div>

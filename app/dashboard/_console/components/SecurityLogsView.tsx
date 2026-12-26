@@ -6,7 +6,8 @@ import { TimingLegend, actionColumns } from "./ActionTiming";
 import { DataTable } from "./DataTable";
 import { Badge, BarList, Card, EmptyState, Field, FilterBar, Kpi, KpiGrid, PageHeader, Presets, SearchField, SelectField } from "./ui";
 import { formatNumber } from "../lib/format";
-import { ACTIONS, SIGN_INS, failureReasons, type ActionLog, type SignIn } from "../lib/securityLogs";
+import { failureReasons, type ActionLog, type SignIn } from "../lib/securityLogs";
+import { useActionTiming, useSignIns } from "../lib/securityLogsData";
 
 type Scope = "admin" | "super_admin";
 type Range = "today" | "7d" | "30d";
@@ -32,8 +33,11 @@ export function SecurityLogsView({ scope }: { scope: Scope }) {
   const [org, setOrg] = useState("all");
   const [query, setQuery] = useState("");
 
-  const signIns = SIGN_INS.filter((row) => inScope(row, isSuper));
-  const actions = ACTIONS.filter((row) => inScope(row, isSuper));
+  const signInData = useSignIns(scope, range);
+  const actionData = useActionTiming(scope, range);
+  // The backend already scopes real rows; only the sample rows need filtering.
+  const signIns = signInData.isSample ? signInData.rows.filter((row) => inScope(row, isSuper)) : signInData.rows;
+  const actions = actionData.isSample ? actionData.rows.filter((row) => inScope(row, isSuper)) : actionData.rows;
 
   const latestDay = signIns[0]?.at.split(",")[0];
   const roles = [...new Set(signIns.map((row) => row.role))].sort();
@@ -48,7 +52,7 @@ export function SecurityLogsView({ scope }: { scope: Scope }) {
   };
 
   const visibleSignIns = signIns.filter((row) => {
-    if (range === "today" && !row.at.startsWith(`${latestDay},`)) return false;
+    if (signInData.isSample && range === "today" && !row.at.startsWith(`${latestDay},`)) return false;
     if (result === "ok" && !row.ok) return false;
     if (result === "failed" && row.ok) return false;
     return matchesPerson(row);
@@ -151,7 +155,11 @@ export function SecurityLogsView({ scope }: { scope: Scope }) {
           rowKey={(row) => row.id}
           pageSize={10}
           columns={signInColumns}
-          empty={<EmptyState title="No sign-ins match these filters" />}
+          empty={
+            <EmptyState
+              title={signInData.isLoading ? "Loading sign-ins…" : signInData.error ? signInData.error.message : "No sign-ins match these filters"}
+            />
+          }
         />
       </Card>
 
@@ -186,7 +194,11 @@ export function SecurityLogsView({ scope }: { scope: Scope }) {
           pageSize={6}
           pageSizeOptions={[6, 15, 50]}
           columns={actionColumns({ showOrg: isSuper })}
-          empty={<EmptyState title="No clicks match these filters" />}
+          empty={
+            <EmptyState
+              title={actionData.isLoading ? "Loading clicks…" : actionData.error ? actionData.error.message : "No clicks match these filters"}
+            />
+          }
         />
       </Card>
     </>

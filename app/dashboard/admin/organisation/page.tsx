@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import MfaSettings from "../../../components/MfaSettings";
 import { getSession } from "@/src/lib/session";
 import { getAuthenticatedUser, getEmailMfaStatus, getMfaStatus } from "@/src/lib/mfa";
+import { updateOrganisation, uploadOrgLogo } from "../../_console/lib/orgAdminApi";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -15,14 +16,36 @@ type OrgForm = { legalName: string; contactEmail: string; phone: string; address
 type MeForm = { firstName: string; lastName: string; email: string; phone: string };
 type Toast = { id: number; type: "success" | "info"; message: string };
 
-// Shown until the organisation API returns these fields.
-const SAMPLE_ORG: OrgForm = {
-  legalName: "Sunrise Accounting Co. Pty Ltd",
-  contactEmail: "admin@sunrise.com.au",
-  phone: "+61 2 9555 0142",
-  address: "Level 4, 88 Phillip St, Parramatta NSW 2150",
+const EMPTY_ORG: OrgForm = { legalName: "", contactEmail: "", phone: "", address: "" };
+
+type OrgRecord = {
+  id: string;
+  org_name: string;
+  org_email: string;
+  contact_number: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  created_at: string | null;
+  logo_key: string | null;
 };
-const SAMPLE_CREATED = "12 Feb 2024";
+
+// The organisation stores a structured address. This page edits the street
+// line (address_line1); the remaining parts are shown read-only beneath it.
+function orgAddressRest(o: OrgRecord) {
+  return [o.address_line2, o.city, [o.state, o.postal_code].filter(Boolean).join(" ")]
+    .map((part) => (part ?? "").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
+function formatCreated(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+}
 
 const inputClass =
   "w-full h-10 px-3.5 border border-slate-200 rounded-lg text-[13.5px] text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition font-sans";
@@ -46,8 +69,13 @@ async function authHeaders(): Promise<Record<string, string> | null> {
 }
 
 export default function AdminOrganisationPage() {
-  const [savedOrg, setSavedOrg] = useState<OrgForm>(SAMPLE_ORG);
-  const [org, setOrg] = useState<OrgForm>(SAMPLE_ORG);
+  const [savedOrg, setSavedOrg] = useState<OrgForm>(EMPTY_ORG);
+  const [org, setOrg] = useState<OrgForm>(EMPTY_ORG);
+  const [orgId, setOrgId] = useState<string | null>(null);
+  const [created, setCreated] = useState("");
+  const [addressRest, setAddressRest] = useState("");
+  const [orgError, setOrgError] = useState<string | null>(null);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
   const [savedMe, setSavedMe] = useState<MeForm>({ firstName: "", lastName: "", email: "", phone: "" });
   const [me, setMe] = useState<MeForm>(savedMe);
   const [logo, setLogo] = useState<string | null>(null);
@@ -57,7 +85,8 @@ export default function AdminOrganisationPage() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const dirty = JSON.stringify(org) !== JSON.stringify(savedOrg) || JSON.stringify(me) !== JSON.stringify(savedMe);
+  const dirty =
+    JSON.stringify(org) !== JSON.stringify(savedOrg) || JSON.stringify(me) !== JSON.stringify(savedMe) || logoFile !== null;
 
   function toast(message: string, type: Toast["type"] = "success") {
     const id = Date.now();
@@ -76,11 +105,34 @@ export default function AdminOrganisationPage() {
         fetch("/api/users/me", { headers }).then((res) => (res.ok ? res.json() : null)),
       ]);
       if (cancelled) return;
-      const orgName = orgRes.status === "fulfilled" ? orgRes.value?.organization?.name : "";
-      if (orgName) {
-        const next = { ...SAMPLE_ORG, legalName: orgName };
-        setSavedOrg(next);
-        setOrg(next);
+      const id: string = orgRes.status === "fulfilled" ? orgRes.value?.organization?.id ?? "" : "";
+      if (id) {
+        setOrgId(id);
+        try {
+          const res = await fetch(`/api/organizations/${encodeURIComponent(id)}`, { headers });
+          if (!res.ok) throw new Error(`Couldn't load the organisation (${res.status})`);
+          const rec = (await res.json()) as OrgRecord;
+          if (cancelled) return;
+          const next: OrgForm = {
+            legalName: rec.org_name ?? "",
+            contactEmail: rec.org_email ?? "",
+            phone: rec.contact_number ?? "",
+            address: rec.address_line1 ?? "",
+          };
+          setSavedOrg(next);
+          setOrg(next);
+          setCreated(formatCreated(rec.created_at));
+          setAddressRest(orgAddressRest(rec));
+          if (rec.logo_key) {
+            const logoRes = await fetch(`/api/organizations/${encodeURIComponent(id)}/logo`, { headers });
+            const logoData = logoRes.ok ? await logoRes.json().catch(() => null) : null;
+            if (!cancelled && logoData?.url) setLogo(logoData.url);
+          }
+        } catch (error) {
+          if (!cancelled) setOrgError(error instanceof Error ? error.message : "Couldn't load the organisation");
+        }
+      } else if (!cancelled) {
+        setOrgError("No organisation found for your account.");
       }
       const profile = meRes.status === "fulfilled" ? meRes.value : null;
       if (profile) {
@@ -124,9 +176,10 @@ export default function AdminOrganisationPage() {
     const file = event.target.files?.[0];
     if (!file) return;
     setLogo((previous) => {
-      if (previous) URL.revokeObjectURL(previous);
+      if (previous?.startsWith("blob:")) URL.revokeObjectURL(previous);
       return URL.createObjectURL(file);
     });
+    setLogoFile(file);
     event.target.value = "";
   }
 
@@ -148,8 +201,22 @@ export default function AdminOrganisationPage() {
         }
         setSavedMe(me);
       }
-      // Organisation fields have no update endpoint yet: keep them for this session.
-      setSavedOrg(org);
+      const orgChanged = JSON.stringify(org) !== JSON.stringify(savedOrg);
+      if ((orgChanged || logoFile) && !orgId) throw new Error("Organisation not loaded; please reload the page.");
+      if (orgChanged && orgId) {
+        const body: Record<string, unknown> = {};
+        if (org.contactEmail.trim() !== savedOrg.contactEmail) body.org_email = org.contactEmail.trim();
+        if (org.phone.trim() !== savedOrg.phone) body.contact_number = org.phone.trim();
+        if (org.address.trim() !== savedOrg.address) {
+          body.address_line1 = org.address.trim();
+        }
+        if (Object.keys(body).length) await updateOrganisation(orgId, body, "Save organisation profile");
+        setSavedOrg(org);
+      }
+      if (logoFile && orgId) {
+        await uploadOrgLogo(orgId, logoFile);
+        setLogoFile(null);
+      }
       toast("Changes saved");
     } catch (error) {
       toast(error instanceof Error ? error.message : "Changes couldn't be saved.", "info");
@@ -175,6 +242,10 @@ export default function AdminOrganisationPage() {
             onClick={() => {
               setOrg(savedOrg);
               setMe(savedMe);
+              if (logoFile) {
+                setLogoFile(null);
+                setLogo(null);
+              }
             }}
             className="inline-flex items-center gap-2 px-4 py-2 border border-slate-200 bg-white rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
@@ -195,8 +266,9 @@ export default function AdminOrganisationPage() {
       <section className={`${cardClass} flex flex-col gap-5`}>
         <div className="flex justify-between items-center flex-wrap gap-3">
           <h2 className="text-lg font-bold text-slate-900">Organisation details</h2>
+          {orgError ? <span className="text-xs font-semibold text-red-600">{orgError}</span> : null}
           <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
-            Created by Super Admin · {SAMPLE_CREATED}
+            Created by Super Admin{created ? ` · ${created}` : ""}
           </span>
         </div>
 
@@ -220,8 +292,12 @@ export default function AdminOrganisationPage() {
             </button>
             <button
               type="button"
-              disabled={!logo}
-              onClick={() => setLogo(null)}
+              disabled={!logoFile}
+              title="Removes a logo you haven't saved yet"
+              onClick={() => {
+                setLogoFile(null);
+                setLogo(null);
+              }}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:bg-blue-50 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Remove
@@ -251,6 +327,7 @@ export default function AdminOrganisationPage() {
           <label className="flex flex-col gap-1.5 md:col-span-2 xl:col-span-3">
             <span className={labelClass}>Address</span>
             <input className={inputClass} value={org.address} onChange={(event) => setOrg({ ...org, address: event.target.value })} />
+            {addressRest ? <span className="text-xs text-slate-500">{addressRest}</span> : null}
           </label>
         </div>
       </section>

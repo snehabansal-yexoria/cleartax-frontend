@@ -159,7 +159,7 @@ export async function inviteUser(input: InviteInput) {
     const inviterRole = String(inviter?.role || "").toLowerCase();
 
     const allowedInvites: Record<string, string[]> = {
-      super_admin: ["admin"],
+      super_admin: ["admin", "accountant", "client", "regional_manager"],
       admin: ["accountant", "client", "regional_manager"],
       accountant: ["client"],
     };
@@ -269,7 +269,7 @@ export async function inviteUser(input: InviteInput) {
     const inviteeName =
       fullName || getDisplayName(email.split("@")[0] || requestedRole);
     const invitationToken = randomBytes(24).toString("hex");
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + (await inviteExpiryDays(dbClient)) * 24 * 60 * 60 * 1000);
     const inviteeUserId = await generateLocalUserId(dbClient);
 
     await dbClient.query("BEGIN");
@@ -358,4 +358,22 @@ export async function backfillAcceptedInvitationByEmail(email: string) {
   );
 
   return (updateResult.rowCount || 0) > 0;
+}
+
+/**
+ * invite_expiry_days from System settings (platform_setting, migration 0069),
+ * clamped 1..90 like the Go accessor. Any failure (table not migrated yet,
+ * bad value) falls back to 7. Must run outside a transaction: a failed query
+ * inside one would abort it.
+ */
+async function inviteExpiryDays(client: PoolClient): Promise<number> {
+  try {
+    const res = await client.query<{ value: unknown }>(
+      `SELECT value FROM platform_setting WHERE key = 'invite_expiry_days'`,
+    );
+    const n = Number(res.rows[0]?.value);
+    return Number.isInteger(n) && n >= 1 && n <= 90 ? n : 7;
+  } catch {
+    return 7;
+  }
 }

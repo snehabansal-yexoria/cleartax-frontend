@@ -18,7 +18,8 @@ import {
   SelectField,
 } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
-import { ACCOUNTANTS, PROPERTY_STATUSES, PROPERTY_TYPES, exactMoney, money, reportData, type ReportProperty } from "../_lib/reportData";
+import { PROPERTY_TYPES, exactMoney, money, useReportData, type ReportProperty } from "../_lib/reportData";
+import ReportStatus from "../_components/ReportStatus";
 
 type ClientPortfolio = {
   id: string;
@@ -41,7 +42,7 @@ const STATUS_TONE: Record<string, "green" | "gray" | "blue" | "amber" | "purple"
 };
 
 export default function PropertiesReportPage() {
-  const { properties, clients } = reportData();
+  const { properties, clients, accountants, propertyStatuses, isLoading, error, reload } = useReportData();
   const [chartBy, setChartBy] = useState<"client" | "property">("client");
   const [query, setQuery] = useState("");
   const [client, setClient] = useState("all");
@@ -62,7 +63,7 @@ export default function PropertiesReportPage() {
         properties: own.length,
         value: own.reduce((sum, p) => sum + p.value, 0),
         loan: own.reduce((sum, p) => sum + p.loan, 0),
-        statuses: PROPERTY_STATUSES.map((status) => [status, own.filter((p) => p.status === status).length] as [string, number]).filter(([, n]) => n > 0),
+        statuses: propertyStatuses.map((status) => [status, own.filter((p) => p.status === status).length] as [string, number]).filter(([, n]) => n > 0),
         largest: [...own].sort((a, b) => b.value - a.value)[0],
       };
     })
@@ -103,7 +104,7 @@ export default function PropertiesReportPage() {
           .sort((a, b) => b.value - a.value)
           .map((p) => ({
             key: p.id,
-            label: `${p.address}, ${p.suburb}`,
+            label: [p.address, p.suburb].filter(Boolean).join(", "),
             value: p.value,
             display: (
               <>
@@ -139,13 +140,15 @@ export default function PropertiesReportPage() {
         }
       />
 
+      <ReportStatus error={error} onRetry={reload} />
+
       <KpiGrid>
-        <Kpi
+        <Kpi loading={isLoading}
           label="Total properties"
           value={formatNumber(properties.length)}
           hint={`${formatNumber(properties.filter((p) => p.status === "Rented").length)} rented`}
         />
-        <Kpi
+        <Kpi loading={isLoading}
           label="Total market value"
           value={money(totalValue)}
           hint={`${money(totalValue / Math.max(1, properties.length))} average per property`}
@@ -168,11 +171,11 @@ export default function PropertiesReportPage() {
             />
           }
         >
-          <BarList labelWidth="12em" limit={8} rows={chartRows} />
+          <BarList loading={isLoading} labelWidth="12em" limit={8} rows={chartRows} />
         </Card>
 
         <Card title="By property type">
-          <BarList
+          <BarList loading={isLoading}
             labelWidth="10.5em"
             color="var(--cpc-navy-2)"
             rows={byType.map((row) => ({
@@ -191,6 +194,7 @@ export default function PropertiesReportPage() {
 
       <Card flush title="Clients and their properties" meta="Highest portfolio first">
         <DataTable<ClientPortfolio>
+          loading={isLoading}
           caption="Clients and their properties"
           rows={byClient}
           rowKey={(row) => row.id}
@@ -245,7 +249,7 @@ export default function PropertiesReportPage() {
             {
               id: "largest",
               header: "Largest property",
-              cell: (row) => <span className="cpc-muted">{`${row.largest.address}, ${row.largest.suburb}`}</span>,
+              cell: (row) => <span className="cpc-muted">{[row.largest.address, row.largest.suburb].filter(Boolean).join(", ")}</span>,
             },
             {
               id: "loan",
@@ -298,7 +302,7 @@ export default function PropertiesReportPage() {
               label="Accountant"
               value={accountant}
               onChange={setAccountant}
-              options={[{ value: "all", label: "All accountants" }, ...ACCOUNTANTS.map((value) => ({ value, label: value }))]}
+              options={[{ value: "all", label: "All accountants" }, ...accountants.map((value) => ({ value, label: value }))]}
             />
             <SelectField
               id="pr-type"
@@ -312,10 +316,11 @@ export default function PropertiesReportPage() {
               label="Status"
               value={status}
               onChange={setStatus}
-              options={[{ value: "all", label: "All statuses" }, ...PROPERTY_STATUSES.map((value) => ({ value, label: value }))]}
+              options={[{ value: "all", label: "All statuses" }, ...propertyStatuses.map((value) => ({ value, label: value }))]}
             />
           </FilterBar>
         <DataTable<ReportProperty>
+          loading={isLoading}
           caption="All properties"
           rows={visible}
           rowKey={(p) => p.id}

@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { apiPost } from "../lib/api";
 import { isSampleId } from "../lib/sampleData";
 import type { InvitedUser } from "../lib/superAdminData";
+import { recordAdminChange } from "../lib/orgAdminApi";
 import { invalidateResource } from "../lib/useResource";
 import { Dialog } from "./Dialog";
 import { InviteResult, buildInviteLink, type InviteResponse } from "./InviteResult";
@@ -13,8 +14,10 @@ type Handover = "deactivate" | "keep";
 
 /**
  * Replaces an organisation's admin by inviting a new person by email.
- * The invite goes through POST /api/invite-user. Deactivating the previous
- * admin needs a backend endpoint, so that choice is recorded but not applied.
+ * The invite goes through POST /api/invite-user; the change itself (reason,
+ * and whether the previous admin was kept or deactivated) is recorded via
+ * POST /api/orgs/{orgId}/admin-changes, which also deactivates the previous
+ * admin when asked.
  */
 export function ChangeAdminDialog({
   open,
@@ -37,6 +40,7 @@ export function ChangeAdminDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ link: string; password: string; email: string } | null>(null);
+  const [recordError, setRecordError] = useState("");
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const isChange = mode === "change" && Boolean(currentAdmin);
@@ -46,6 +50,7 @@ export function ChangeAdminDialog({
     setLastName("");
     setEmail("");
     setError("");
+    setRecordError("");
     setResult(null);
     onClose();
   }
@@ -73,6 +78,20 @@ export function ChangeAdminDialog({
         email: email.trim(),
       });
       invalidateResource("super:admins");
+      // Record the hand-over (and deactivate the previous admin if chosen).
+      // The invite has already gone out, so a failure here is reported, not fatal.
+      try {
+        await recordAdminChange(organisation.id, {
+          previous_admin_user_id: isChange ? currentAdmin?.id ?? null : null,
+          new_admin_email: email.trim(),
+          previous_admin_action: isChange ? (handover === "deactivate" ? "deactivated" : "kept") : "none",
+          reason: isChange ? reason : undefined,
+        });
+        invalidateResource("admin-changes");
+        invalidateResource(`org-users:${organisation.id}`);
+      } catch (cause) {
+        setRecordError(cause instanceof Error ? cause.message : "The change couldn't be recorded.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The invite couldn't be created.");
     } finally {
@@ -111,9 +130,10 @@ export function ChangeAdminDialog({
       {result ? (
         <>
           <InviteResult {...result} />
-          {isChange && handover === "deactivate" ? (
-            <Notice tone="amber" title="Previous admin is still active">
-              Deactivating {currentAdmin?.name || currentAdmin?.email} needs a backend endpoint. Ask the platform team to disable the account until then.
+          {recordError ? (
+            <Notice tone="amber" title="Invite sent, but the change wasn't recorded">
+              {recordError}
+              {isChange && handover === "deactivate" ? ` ${currentAdmin?.name || currentAdmin?.email} is still active.` : ""}
             </Notice>
           ) : null}
         </>

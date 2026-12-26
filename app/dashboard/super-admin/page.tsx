@@ -23,8 +23,9 @@ import {
   SelectField,
 } from "../_console/components/ui";
 import { formatCompactMoney, formatDate, formatNumber } from "../_console/lib/format";
-import { lastTwelveMonths, orgMetrics, platformMetrics } from "../_console/lib/sampleData";
-import { ACTIONS } from "../_console/lib/securityLogs";
+import { lastTwelveMonths } from "../_console/lib/sampleData";
+import { sumOrgMetrics, usePlatformMetricsLookup } from "../_console/lib/metricsData";
+import { useActionTiming } from "../_console/lib/securityLogsData";
 import {
   adminChanges,
   currentAdmin,
@@ -47,8 +48,10 @@ function greeting() {
 
 export default function SuperAdminDashboardPage() {
   const orgs = useOrganisations();
+  const { metricsOf: orgMetrics } = usePlatformMetricsLookup();
   const admins = useAdmins();
   const [periodId, setPeriodId] = useState<PeriodId>("last-12");
+  const actionTiming = useActionTiming("super_admin", "today");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteOrgId, setInviteOrgId] = useState("");
 
@@ -68,7 +71,7 @@ export default function SuperAdminDashboardPage() {
   );
 
   const inviteTarget = rows.find((row) => row.id === inviteOrgId) ?? null;
-  const totals = useMemo(() => platformMetrics(visible.map((row) => row.id)), [visible]);
+  const totals = useMemo(() => sumOrgMetrics(visible.map((row) => orgMetrics(row.id))), [visible, orgMetrics]);
   const months = useMemo(() => lastTwelveMonths(), []);
   const pending = (value: number | null | undefined, money = false) =>
     totals ? (money ? formatCompactMoney(value) : formatNumber(value)) : "—";
@@ -80,7 +83,7 @@ export default function SuperAdminDashboardPage() {
         .filter((item) => item.metrics)
         .sort((a, b) => (b.metrics?.equity ?? 0) - (a.metrics?.equity ?? 0))
         .slice(0, 6),
-    [visible],
+    [visible, orgMetrics],
   );
 
   return (
@@ -183,7 +186,7 @@ export default function SuperAdminDashboardPage() {
         <Kpi label="Equity managed" loading={loading} value={pending(totals?.equity, true)} hint={pendingHint("total portfolio equity")} />
       </KpiGrid>
 
-      <ActionTimingCard rows={ACTIONS} />
+      <ActionTimingCard rows={actionTiming.rows} />
 
       <div className="cpc-grid-2">
         <Card

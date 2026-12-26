@@ -35,7 +35,8 @@ export function formatPercent(value: number | null | undefined, digits = 0) {
 function parseDate(value: string | null | undefined) {
   if (!value) return null;
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  // Go zero time (0001-01-01) and other absent values render as "—", not 01/01/1.
+  return Number.isNaN(date.getTime()) || date.getFullYear() < 1900 ? null : date;
 }
 
 export function formatDate(value: string | null | undefined) {

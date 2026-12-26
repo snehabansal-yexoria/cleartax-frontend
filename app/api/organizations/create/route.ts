@@ -5,6 +5,22 @@ import {
   getCoreApiBearerFromRequest,
 } from "../../../../src/lib/coreApi";
 
+// Optional 0061 settings; only well-formed values are forwarded.
+function orgSettingsFromBody(body: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  const tz = String(body.time_zone || "").trim();
+  if (tz) out.time_zone = tz;
+  const fy = Number(body.fy_start_month);
+  if (Number.isInteger(fy) && fy >= 1 && fy <= 12) out.fy_start_month = fy;
+  const gb = Number(body.storage_limit_gb);
+  if (body.storage_limit_gb !== undefined && body.storage_limit_gb !== "" && Number.isInteger(gb) && gb >= 0) {
+    out.storage_limit_gb = gb;
+  }
+  const trial = String(body.trial_ends_at || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trial)) out.trial_ends_at = trial;
+  return out;
+}
+
 export async function POST(req: Request) {
   try {
     const authHeader = req.headers.get("authorization");
@@ -68,6 +84,7 @@ export async function POST(req: Request) {
       postal_code: postalCode,
       subscription_plan: subscriptionPlan,
       max_users_allowed: maxUsersAllowed,
+      ...orgSettingsFromBody(body),
     });
 
     return NextResponse.json({

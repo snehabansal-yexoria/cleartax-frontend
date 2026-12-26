@@ -18,19 +18,18 @@ import {
   type Tone,
 } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
-import { ACCOUNTANTS, ENTITY_TYPES, money, reportData, type EntityType, type ReportEntity } from "../_lib/reportData";
+import { ENTITY_TYPES, money, useReportData, type EntityType, type ReportEntity } from "../_lib/reportData";
+import ReportStatus from "../_components/ReportStatus";
 
 const TYPE_TONE: Record<EntityType, Tone> = {
-  "Discretionary trust": "purple",
-  "Unit trust": "blue",
+  Trust: "purple",
   SMSF: "teal",
   "Company (Pty Ltd)": "amber",
   Individual: "gray",
   Partnership: "green",
 };
 const TYPE_COLOR: Record<EntityType, string> = {
-  "Discretionary trust": "#6a4fd0",
-  "Unit trust": "#2f5bd3",
+  Trust: "#6a4fd0",
   SMSF: "#0f7b6c",
   "Company (Pty Ltd)": "#c27a12",
   Individual: "#8a8f9c",
@@ -38,7 +37,7 @@ const TYPE_COLOR: Record<EntityType, string> = {
 };
 
 export default function EntitiesReportPage() {
-  const { entities, clients } = reportData();
+  const { entities, clients, accountants, isLoading, error, reload } = useReportData();
   const [query, setQuery] = useState("");
   const [type, setType] = useState("all");
   const [client, setClient] = useState("all");
@@ -100,10 +99,12 @@ export default function EntitiesReportPage() {
         }
       />
 
+      <ReportStatus error={error} onRetry={reload} />
+
       <KpiGrid>
-        <Kpi label="Total entities" value={formatNumber(entities.length)} hint={`${byType.length} entity types`} />
-        <Kpi label="Total portfolio value" value={money(totalValue)} hint={`held through ${formatNumber(totalProperties)} properties`} />
-        <Kpi
+        <Kpi loading={isLoading} label="Total entities" value={formatNumber(entities.length)} hint={`${byType.length} entity types`} />
+        <Kpi loading={isLoading} label="Total portfolio value" value={money(totalValue)} hint={`held through ${formatNumber(totalProperties)} properties`} />
+        <Kpi loading={isLoading}
           label="Avg properties per entity"
           value={avgProperties.toFixed(1)}
           hint={`${formatNumber(entities.filter((e) => e.propertyIds.length === 0).length)} entities hold none`}
@@ -112,7 +113,7 @@ export default function EntitiesReportPage() {
 
       <div className="cpc-grid-2">
         <Card title="Entities by type" meta="Number of entities and the value they hold">
-          <BarList
+          <BarList loading={isLoading}
             labelWidth="10em"
             rows={byType.map((row) => ({
               key: row.type,
@@ -129,7 +130,7 @@ export default function EntitiesReportPage() {
         </Card>
 
         <Card title="Most properties by entity" meta="Highest first">
-          <BarList
+          <BarList loading={isLoading}
             labelWidth="12em"
             limit={6}
             rows={mostProperties.map((e) => ({
@@ -187,7 +188,7 @@ export default function EntitiesReportPage() {
               label="Accountant"
               value={accountant}
               onChange={setAccountant}
-              options={[{ value: "all", label: "All accountants" }, ...ACCOUNTANTS.map((value) => ({ value, label: value }))]}
+              options={[{ value: "all", label: "All accountants" }, ...accountants.map((value) => ({ value, label: value }))]}
             />
             <SelectField
               id="en-props"
@@ -203,6 +204,7 @@ export default function EntitiesReportPage() {
             />
           </FilterBar>
         <DataTable<ReportEntity>
+          loading={isLoading}
           caption="All entities"
           rows={visible}
           rowKey={(e) => e.id}

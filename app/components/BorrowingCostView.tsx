@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -847,6 +849,7 @@ export default function BorrowingCostView({
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
+      recordExport({ what: `Borrowing cost — ${property?.name || propertyId}`, format: "xlsx", rowCount: schedule.length });
     } catch (err) {
       console.error("Error exporting borrowing cost workbook:", err);
       setSaveError("Failed to build the borrowing cost export.");

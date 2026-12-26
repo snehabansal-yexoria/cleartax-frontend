@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
 import Link from "next/link";
 import {
   useCallback,
@@ -2172,6 +2174,7 @@ export default function AccountantReconciliationSessionPage() {
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download = filename;
     a.click();
+    recordExport({ what: "Reconciliation statement lines", format: "csv", rowCount: rows.length, filters: { filename } });
   }, [optimisticMatches]);
 
   // CSV statements report data rows the backend could not parse; surface them

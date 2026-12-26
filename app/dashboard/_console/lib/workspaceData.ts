@@ -82,7 +82,8 @@ export type ListValue = {
   /** Sub-categories only: the category it sits under. */
   parent?: string;
   used: number;
-  changedAt: string;
+  /** null for a built-in value nobody has changed. */
+  changedAt: string | null;
   changedBy: string;
 };
 
@@ -216,7 +217,10 @@ export function orgLists(orgId: string, adminName: string | null | undefined, no
 
 /** Newest change in a list, for the "last changed" column. */
 export function lastChange(list: OrgList) {
-  return list.values.reduce<ListValue | null>((latest, value) => (!latest || value.changedAt > latest.changedAt ? value : latest), null);
+  return list.values.reduce<ListValue | null>(
+    (latest, value) => (value.changedAt && (!latest?.changedAt || value.changedAt > latest.changedAt) ? value : latest),
+    null,
+  );
 }
 
 /* ----------------------------------------------------------- audit */

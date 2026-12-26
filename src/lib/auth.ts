@@ -17,6 +17,7 @@ import {
   CognitoRefreshToken,
 } from "amazon-cognito-identity-js";
 import { userPool, cognitoIdp, clientId } from "./cognito";
+import { failureReasonFromCognitoError, reportAuthEvent } from "./authEvents";
 
 // The login flow is driven directly through the AWS SDK rather than
 // amazon-cognito-identity-js because that library cannot handle the EMAIL_OTP
@@ -103,15 +104,27 @@ export async function login(
   email: string,
   password: string,
 ): Promise<LoginResult> {
-  const res = await cognitoIdp.send(
-    new InitiateAuthCommand({
-      AuthFlow: "USER_PASSWORD_AUTH",
-      ClientId: clientId,
-      AuthParameters: { USERNAME: email, PASSWORD: password },
-    }),
-  );
+  let res: InitiateAuthCommandOutput;
+  try {
+    res = await cognitoIdp.send(
+      new InitiateAuthCommand({
+        AuthFlow: "USER_PASSWORD_AUTH",
+        ClientId: clientId,
+        AuthParameters: { USERNAME: email, PASSWORD: password },
+      }),
+    );
+  } catch (error) {
+    reportAuthEvent({
+      event_type: "login.failed",
+      email,
+      failure_reason: failureReasonFromCognitoError(error, "password"),
+    });
+    throw error;
+  }
 
-  return mapAuthResponse(res, email);
+  const result = mapAuthResponse(res, email);
+  if (result.type === "SUCCESS") reportAuthEvent({ event_type: "login.success", email });
+  return result;
 }
 
 async function respondToChallenge(
@@ -120,16 +133,28 @@ async function respondToChallenge(
   username: string,
   responses: Record<string, string>,
 ): Promise<LoginResult> {
-  const res = await cognitoIdp.send(
-    new RespondToAuthChallengeCommand({
-      ClientId: clientId,
-      ChallengeName: challengeName,
-      Session: session,
-      ChallengeResponses: { USERNAME: username, ...responses },
-    }),
-  );
+  let res: RespondToAuthChallengeCommandOutput;
+  try {
+    res = await cognitoIdp.send(
+      new RespondToAuthChallengeCommand({
+        ClientId: clientId,
+        ChallengeName: challengeName,
+        Session: session,
+        ChallengeResponses: { USERNAME: username, ...responses },
+      }),
+    );
+  } catch (error) {
+    reportAuthEvent({
+      event_type: "login.failed",
+      email: username,
+      failure_reason: failureReasonFromCognitoError(error, "mfa"),
+    });
+    throw error;
+  }
 
-  return mapAuthResponse(res, username);
+  const result = mapAuthResponse(res, username);
+  if (result.type === "SUCCESS") reportAuthEvent({ event_type: "login.success", email: username });
+  return result;
 }
 
 // Complete a login paused on the email-OTP challenge.
@@ -181,6 +206,8 @@ export async function completeNewPassword(
       ChallengeResponses: { USERNAME: username, ...responses },
     }),
   );
+
+  reportAuthEvent({ event_type: "password.set", email: username });
 
   // The existing UX asks the user to log in again afterwards, so we only need
   // the id token (if any) for the best-effort invitation acceptance.

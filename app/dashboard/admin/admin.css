@@ -187,6 +187,19 @@
   gap: 2px;
 }
 
+.trend-negative {
+  color: #d92d20;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.trend-neutral {
+  color: #98a2b3;
+  font-weight: 600;
+}
+
 .trend-period {
   color: #667085;
 }

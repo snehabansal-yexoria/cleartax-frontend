@@ -1701,3 +1701,9 @@ a.cpc-kpi:hover {
 .cpc-more:hover {
   text-decoration: underline;
 }
+
+/* Super admin org detail People table: keep every column (Equity included)
+   readable; below this width the wrap scrolls horizontally instead of clipping. */
+.cpc-people-table .cpc-table {
+  min-width: 40em;
+}
