@@ -87,6 +87,7 @@ import {
   type UpcomingPayment,
 } from "@/app/components/upcoming-payments/upcomingPaymentsApi";
 import { useRegularPaymentAuto } from "@/src/lib/useRegularPaymentAuto";
+import { pickOptions, useOrgDropdowns } from "@/src/lib/useOrgDropdowns";
 import { REGULAR_FREQUENCIES, type RegularFrequency } from "@/src/lib/regularPayments";
 
 interface SessionWithIdToken {
@@ -1044,6 +1045,8 @@ function TransactionDetailPopup({
   const [grossAmountTouched, setGrossAmountTouched] = useState(false);
   const [showGstBreakdown, setShowGstBreakdown] = useState(row.gstAmount > 0);
   const [gstAmount, setGstAmount] = useState(String(row.gstAmount || ""));
+  // Modes come from the org's Data settings; the constant is the fallback.
+  const { modes: orgModes } = useOrgDropdowns();
   const [modeOfTransaction, setModeOfTransaction] = useState(
     typeof row.metadata.mode_of_transaction === "string"
       ? row.metadata.mode_of_transaction
@@ -2270,7 +2273,11 @@ function TransactionDetailPopup({
                 label="Mode of Transaction"
                 required
                 value={modeOfTransaction}
-                options={MODE_OF_TRANSACTION_OPTIONS}
+                options={
+                  orgModes
+                    ? [MODE_OF_TRANSACTION_OPTIONS[0], ...pickOptions(orgModes, MODE_OF_TRANSACTION_OPTIONS.slice(1), modeOfTransaction)]
+                    : MODE_OF_TRANSACTION_OPTIONS
+                }
                 onChange={setModeOfTransaction}
               />
             </div>

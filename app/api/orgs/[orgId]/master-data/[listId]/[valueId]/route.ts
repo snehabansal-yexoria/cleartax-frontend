@@ -10,8 +10,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
   return proxyMasterData(req, "PATCH", path(orgId, listId, valueId), "PATCH /api/orgs/[orgId]/master-data/[listId]/[valueId]");
 }
 
-// DELETE — 409 when the value is locked or still used.
+// DELETE — 409 when the value is locked, or still used and no ?replacement= is given.
 export async function DELETE(req: Request, { params }: Ctx) {
   const { orgId, listId, valueId } = await params;
-  return proxyMasterData(req, "DELETE", path(orgId, listId, valueId), "DELETE /api/orgs/[orgId]/master-data/[listId]/[valueId]");
+  const replacement = new URL(req.url).searchParams.get("replacement");
+  const query = replacement ? `?replacement=${seg(replacement)}` : "";
+  return proxyMasterData(req, "DELETE", path(orgId, listId, valueId) + query, "DELETE /api/orgs/[orgId]/master-data/[listId]/[valueId]");
 }

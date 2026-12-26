@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -127,6 +129,7 @@ export default function GeneralLedgerPage() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      recordExport({ what: "General ledger", format, filters: { entity_id: entityId, financial_year: financialYear, query } });
     } catch (err) {
       setError((err as Error)?.message ?? "The export failed.");
     } finally {

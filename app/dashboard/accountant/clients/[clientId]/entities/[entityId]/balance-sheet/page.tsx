@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -122,6 +124,7 @@ export default function EntityBalanceSheetPage() {
     setError("");
     try {
       downloadBlob(await exportBalanceSheet(token, entityId, query, format), `balance-sheet-${to}.${format}`);
+      recordExport({ what: "Balance sheet", format, filters: { entity_id: entityId, to } });
     } catch (err) {
       setError((err as Error)?.message ?? "The export failed.");
     } finally {

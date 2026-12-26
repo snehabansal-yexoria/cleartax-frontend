@@ -4,7 +4,7 @@ import { getSession } from "@/src/lib/session";
 import type { ListId, ListValue, OrgList } from "./workspaceData";
 
 /** One list as GET /api/orgs/{orgId}/master-data returns it (OrgList plus flags). */
-export type ApiListValue = ListValue & { locked: boolean; custom: boolean };
+export type ApiListValue = ListValue & { locked: boolean; custom: boolean; group?: string };
 export type ApiOrgList = Omit<OrgList, "values"> & { fixed: boolean; values: ApiListValue[] };
 
 interface SessionWithIdToken {
@@ -53,7 +53,11 @@ export const createListValue = (orgId: string, listId: ListId, input: ValueInput
 export const updateListValue = (orgId: string, listId: ListId, valueId: string, input: ValueInput) =>
   call<ApiListValue>("PATCH", `${base(orgId)}/${listId}/${encodeURIComponent(valueId)}`, input);
 
-export const deleteListValue = (orgId: string, listId: ListId, valueId: string) =>
-  call<void>("DELETE", `${base(orgId)}/${listId}/${encodeURIComponent(valueId)}`);
+/** `replacement`: the value id the deleted value's records move to (required when it is in use). */
+export const deleteListValue = (orgId: string, listId: ListId, valueId: string, replacement?: string) =>
+  call<void>(
+    "DELETE",
+    `${base(orgId)}/${listId}/${encodeURIComponent(valueId)}${replacement ? `?replacement=${encodeURIComponent(replacement)}` : ""}`,
+  );
 
 export const saveListOrder = (orgId: string, listId: ListId, ids: string[]) => call<void>("PUT", `${base(orgId)}/${listId}/order`, { ids });

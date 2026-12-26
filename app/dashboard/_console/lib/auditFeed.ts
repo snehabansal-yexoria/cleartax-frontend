@@ -39,6 +39,7 @@ const MODULE_LABELS: Record<string, string> = {
   document: "Documents",
   client_bank: "Clients & banks",
   access: "Users & access",
+  data: "Exports",
 };
 
 const ROLE_LABELS: Record<string, string> = {

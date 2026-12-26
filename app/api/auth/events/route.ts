@@ -34,6 +34,11 @@ export async function POST(req: Request) {
   if (!EVENT_TYPES.has(eventType) || !email) return accepted;
   const reason = String(body.failure_reason || "");
 
+  if (!process.env.AUDIT_SERVICE_TOKEN) {
+    // The Go server rejects the event (401) when its token is set and ours is
+    // not, so sign-ins silently go unrecorded ("Last sign-in: Never").
+    console.warn("AUDIT_SERVICE_TOKEN is not set: sign-in events may be rejected by the core API");
+  }
   try {
     await coreApiRequest("/audit-logs/auth", {
       method: "POST",

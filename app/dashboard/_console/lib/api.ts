@@ -91,6 +91,10 @@ export function apiPatch<T>(path: string, body: unknown, action?: string) {
   return request<T>(path, { method: "PATCH", body: JSON.stringify(body), action });
 }
 
+export function apiPut<T>(path: string, body: unknown, action?: string) {
+  return request<T>(path, { method: "PUT", body: JSON.stringify(body), action });
+}
+
 /** Run async work over a list with a fixed number of requests in flight. */
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],

@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, useId, useRef, useCallback } from "react";
@@ -577,6 +579,7 @@ function ClientDetailPageContent() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      recordExport({ what: `Client data${client?.name ? ` — ${client.name}` : ""}`, format: "csv", filters: { client_id: clientId } });
     } catch (error) {
       console.error("Export CSV error:", error);
       alert("Something went wrong while exporting. Please try again.");

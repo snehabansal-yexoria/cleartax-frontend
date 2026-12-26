@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
 import { useEffect, useMemo, useState } from "react";
 import { getSession } from "@/src/lib/session";
 import { requestPasswordReset } from "@/src/lib/auth";
@@ -354,6 +356,7 @@ export default function AdminAccessControlPage() {
     link.download = `access-control-${tab === "accountant" ? "accountants" : "clients"}.csv`;
     link.click();
     URL.revokeObjectURL(url);
+    recordExport({ what: tab === "accountant" ? "Accountant access" : "Client access", format: "csv", rowCount: rows.length });
   }
 
   const kpis = [

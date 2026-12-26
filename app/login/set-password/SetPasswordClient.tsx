@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CognitoUser } from "amazon-cognito-identity-js";
 import { userPool } from "../../../src/lib/cognito";
+import { reportAuthEvent } from "../../../src/lib/authEvents";
 
 export default function SetPasswordClient({ email }: { email: string }) {
   const router = useRouter();
@@ -33,6 +34,7 @@ export default function SetPasswordClient({ email }: { email: string }) {
         {},
         {
           onSuccess: async (result) => {
+            reportAuthEvent({ event_type: "password.set", email });
             const idToken =
               typeof result === "object" &&
               result !== null &&

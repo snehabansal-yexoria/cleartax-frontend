@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
@@ -399,6 +401,7 @@ export default function GeneralLedgerPage() {
         document.body.removeChild(anchor);
         URL.revokeObjectURL(url);
         setToastMessage(`${label} export downloaded.`);
+        recordExport({ what: "Account ledger", format, filters: { entity_id: entityId, session_id: sessionId, query: sp.toString() } });
       } catch (err) {
         setToastMessage(err instanceof Error ? err.message : "Export failed.");
       } finally {

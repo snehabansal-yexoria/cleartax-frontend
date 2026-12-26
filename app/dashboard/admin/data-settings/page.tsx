@@ -19,7 +19,7 @@ import {
 // Lists come from GET /api/orgs/{orgId}/master-data (core API masterdata package).
 
 type ListId = "categories" | "sub-categories" | "account-codes" | "property-types" | "property-statuses" | "entity-types" | "document-types" | "modes";
-type Item = { id: string; name: string; type?: string; code?: string; used: number; locked?: boolean };
+type Item = { id: string; name: string; type?: string; code?: string; used: number; locked?: boolean; custom?: boolean; parent?: string; group?: string };
 type DataList = { id: ListId; label: string; noun: string; hasType?: boolean; canAdd?: boolean; canEdit?: boolean; canDelete?: boolean; items: Item[] };
 
 const EMPTY_LIST: DataList = { id: "categories", label: "Loading…", noun: "value", items: [] };
@@ -41,12 +41,29 @@ function toDataList(list: ApiOrgList): DataList {
       type: value.type,
       used: value.used,
       locked: value.locked,
+      custom: value.custom,
+      parent: value.parent,
+      group: value.group,
     })),
   };
 }
 
 /** The name to send back: strip the "4000 · " display prefix for account codes. */
 const plainName = (item: Item, name: string) => (item.code && name.startsWith(`${item.code} · `) ? name.slice(item.code.length + 3) : name);
+/**
+ * Values a deleted value's records may move to (the API enforces the same):
+ * built-in values only, a category of the same type, a sub-category of the
+ * same category, an account code in the same account category.
+ */
+function replacementsFor(listId: ListId, items: Item[], source: Item): Item[] {
+  return items.filter((item) => {
+    if (item.id === source.id || item.custom) return false;
+    if (listId === "categories") return item.type === source.type;
+    if (listId === "sub-categories") return item.parent === source.parent;
+    if (listId === "account-codes") return item.group === source.group;
+    return true;
+  });
+}
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong");
 type Toast = { id: number; message: string; undo?: () => void; info?: boolean };
 
@@ -256,10 +273,9 @@ export default function DataSettingsPage() {
   async function confirmDelete() {
     if (!deleting || !orgId) return;
     const { item, moveTo } = deleting;
-    // The API refuses (409) to delete a value records still use; moving those
-    // records to another value is not built yet, so the error is shown as is.
+    // Records move to `moveTo` and the value is removed in one DB transaction.
     try {
-      await deleteListValue(orgId, activeId, item.id);
+      await deleteListValue(orgId, activeId, item.id, item.used > 0 ? moveTo : undefined);
     } catch (error) {
       toast(`“${item.name}” not deleted: ${errorText(error)}`, undefined, true);
       setDeleting(null);
@@ -301,7 +317,7 @@ export default function DataSettingsPage() {
   const total = list.items.reduce((sum, item) => sum + item.used, 0);
   const lockedCount = list.items.filter((item) => (item.locked ?? isLockedValue(activeId, item.name))).length;
   const explainLock = (item: Item) => toast(`“${item.name}”: ${LOCKED_MESSAGE}`, undefined, true);
-  const deleteTargets = deleting ? list.items.filter((item) => item.id !== deleting.item.id) : [];
+  const deleteTargets = deleting ? replacementsFor(activeId, list.items, deleting.item) : [];
   const deleteReady = deleting ? (deleting.item.used === 0 || (deleting.moveTo && deleting.confirm.trim() === "DELETE")) : false;
 
   return (
@@ -453,7 +469,7 @@ export default function DataSettingsPage() {
                           type="button"
                           className={btnDangerSm}
                           disabled={list.canDelete === false}
-                          onClick={() => setDeleting({ item, moveTo: list.items.find((entry) => entry.id !== item.id)?.id ?? "", confirm: "" })}
+                          onClick={() => setDeleting({ item, moveTo: replacementsFor(activeId, list.items, item)[0]?.id ?? "", confirm: "" })}
                         >
                           Delete
                         </button>
@@ -565,6 +581,9 @@ export default function DataSettingsPage() {
               </div>
               <label className="flex flex-col gap-1.5">
                 <span className={labelClass}>Move them to</span>
+                {deleteTargets.length === 0 ? (
+                  <span className="text-red-700">No compatible value to move them to. Add one first, or rename this value instead.</span>
+                ) : null}
                 <select className={inputClass} value={deleting.moveTo} onChange={(event) => setDeleting({ ...deleting, moveTo: event.target.value })}>
                   {deleteTargets.map((item) => (
                     <option key={item.id} value={item.id}>

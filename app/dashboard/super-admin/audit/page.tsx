@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { DataTable } from "../../_console/components/DataTable";
+import { DownloadIcon } from "../../_console/components/icons";
 import { formatNumber } from "../../_console/lib/format";
 import { Badge, Card, EmptyState, Field, FilterBar, PageHeader, Presets, SearchField, SelectField } from "../../_console/components/ui";
 import { auditFilters, daysAgoIso, roleLabel, toAuditEvent, useAuditFacets, useAuditFeed, useDebouncedValue } from "../../_console/lib/auditFeed";
@@ -141,7 +142,7 @@ export default function SuperAdminAuditPage() {
           empty={<EmptyState title={feed.isLoading ? "Loading events…" : feed.error ? feed.error.message : "No events match these filters"} />}
           columns={[
             { id: "when", header: "When", cell: (event) => <span className="cpc-small cpc-num">{whenLabel(event)}</span>, sortValue: (event) => -event.daysAgo * 10000 + Number(event.time.replace(":", "")) },
-            { id: "kind", header: "Kind", cell: (event) => <Badge tone={KIND_TONE[event.kind]}>{event.kind}</Badge>, sortValue: (event) => event.kind },
+            { id: "kind", header: "Kind", cell: (event) => <Badge tone={KIND_TONE[event.kind]}>{event.kind === "Export" ? <DownloadIcon /> : null}{event.kind}</Badge>, sortValue: (event) => event.kind },
             { id: "org", header: "Organisation", cell: (event) => event.org, sortValue: (event) => event.org },
             {
               id: "who",

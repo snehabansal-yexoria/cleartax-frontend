@@ -1,5 +1,7 @@
 "use client";
 
+import { recordExport } from "./recordExport";
+
 export type ExportFormat = "csv" | "excel" | "pdf";
 
 export type ExportColumn<T> = {
@@ -55,6 +57,13 @@ function tableHtml<T>({ title, columns, rows, context = [] }: ExportRequest<T>) 
 export function exportRows<T>(format: ExportFormat, request: ExportRequest<T>) {
   const stamp = new Date().toISOString().slice(0, 10);
   const base = `${request.filename}-${stamp}`;
+  const audit = (kind: ExportFormat) =>
+    recordExport({
+      what: request.title,
+      format: kind,
+      filters: request.context?.length ? { context: request.context } : undefined,
+      rowCount: request.rows.length,
+    });
 
   if (format === "csv") {
     const lines = [
@@ -65,12 +74,14 @@ export function exportRows<T>(format: ExportFormat, request: ExportRequest<T>) {
     ];
     // BOM so Excel opens UTF-8 (names with accents, the en dash) correctly.
     download(`﻿${lines.join("\r\n")}`, "text/csv;charset=utf-8", `${base}.csv`);
+    audit("csv");
     return;
   }
 
   if (format === "excel") {
     const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${tableHtml(request)}</body></html>`;
     download(html, "application/vnd.ms-excel;charset=utf-8", `${base}.xls`);
+    audit("excel");
     return;
   }
 
@@ -88,4 +99,5 @@ export function exportRows<T>(format: ExportFormat, request: ExportRequest<T>) {
   printable.document.close();
   printable.focus();
   printable.print();
+  audit("pdf");
 }

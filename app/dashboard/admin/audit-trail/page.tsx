@@ -5,6 +5,7 @@ import ConsoleScope from "../_components/ConsoleScope";
 import { DataTable } from "../../_console/components/DataTable";
 import { DateRangeFilter, useDateRange } from "../../_console/components/DateRange";
 import { ExportMenu } from "../../_console/components/ExportMenu";
+import { DownloadIcon } from "../../_console/components/icons";
 import { Avatar, Badge, Card, EmptyState, FilterBar, PageHeader, SearchField, SelectField, type Tone } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
 import { exportRows, type ExportFormat, type ExportRequest } from "../../_console/lib/export";
@@ -200,7 +201,10 @@ function parseActivityDate(timestamp: string): Date | null {
   return new Date(2026, month, Number(match[2]), Number(match[3]), Number(match[4]));
 }
 
+const isExportAction = (action: string) => /^Exported\b/.test(action);
+
 function actionTone(action: string): Tone {
+  if (isExportAction(action)) return "purple";
   if (/^Deleted/i.test(action)) return "red";
   if (/^Added|added$/i.test(action)) return "green";
   if (/^Edited|updated$/i.test(action)) return "blue";
@@ -408,7 +412,7 @@ export default function AuditTrailReportPage() {
           empty={<EmptyState title={feed.isLoading ? "Loading activity…" : feed.error ? feed.error.message : "No activity matches these filters"} />}
           columns={[
             { id: "time", header: "Time", cell: (a) => <span className="cpc-num cpc-small">{a.timestamp}</span>, sortValue: (a) => activityTime(a) ?? 0 },
-            { id: "action", header: "Action", cell: (a) => <Badge tone={actionTone(a.action)}>{a.action}</Badge>, sortValue: (a) => a.action },
+            { id: "action", header: "Action", cell: (a) => <Badge tone={actionTone(a.action)}>{isExportAction(a.action) ? <DownloadIcon /> : null}{a.action}</Badge>, sortValue: (a) => a.action },
             {
               id: "by",
               header: "Done by",

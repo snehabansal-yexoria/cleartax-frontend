@@ -10,6 +10,7 @@ import {
   dropdownRegistryEvent,
   isDropdownRegistryEvent,
 } from "@/src/lib/dropdownRegistry";
+import { useOrgDropdowns } from "@/src/lib/useOrgDropdowns";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -22,13 +23,13 @@ type PropertyTypeOption = {
   label: string;
 };
 
-const propertyTypeOptions: PropertyTypeOption[] = [
+const FALLBACK_PROPERTY_TYPE_OPTIONS: PropertyTypeOption[] = [
   { value: "residential", label: "Residential" },
   { value: "commercial", label: "Commercial" },
   { value: "vacant_land", label: "Vacant Land" },
 ];
 
-const propertyStatusOptions = [
+const FALLBACK_PROPERTY_STATUS_OPTIONS = [
   "Self Occupied",
   "Vacant",
   "Available for Rent",
@@ -117,8 +118,8 @@ function parseDateString(text: string): string | null {
   // Pattern 2: DD-MM-YYYY or DD/MM/YYYY or DD.MM.YYYY
   const dmyMatch = clean.match(/^(\d{1,2})[-./\s](\d{1,2})[-./\s](\d{4})$/);
   if (dmyMatch) {
-    let first = parseInt(dmyMatch[1], 10);
-    let second = parseInt(dmyMatch[2], 10);
+    const first = parseInt(dmyMatch[1], 10);
+    const second = parseInt(dmyMatch[2], 10);
     const y = dmyMatch[3];
 
     let d = first;
@@ -319,6 +320,18 @@ export default function AddPropertyWizard({
   mode = "create",
   initialProperty,
 }: AddPropertyWizardProps) {
+  // Type / status lists come from the org's Data settings; the constants above
+  // are the fallback while loading or on failure. Types are a DB enum, so only
+  // known enum values are offered (an org may rename or hide them).
+  const orgDropdowns = useOrgDropdowns();
+  const propertyTypeOptions: PropertyTypeOption[] = orgDropdowns.propertyTypes
+    ? orgDropdowns.propertyTypes
+        .filter((o) => FALLBACK_PROPERTY_TYPE_OPTIONS.some((f) => f.value === o.value))
+        .map((o) => ({ value: o.value as PropertyType, label: o.label }))
+    : FALLBACK_PROPERTY_TYPE_OPTIONS;
+  const propertyStatusOptions: string[] = orgDropdowns.propertyStatuses
+    ? orgDropdowns.propertyStatuses.map((o) => o.value)
+    : FALLBACK_PROPERTY_STATUS_OPTIONS;
   const propertyTypeDropdownId = `property-type-${useId()}`;
   const statusDropdownId = `property-status-${useId()}`;
   const [step, setStep] = useState<PropertyStep>(1);
@@ -1517,7 +1530,7 @@ export default function AddPropertyWizard({
               </button>
               {isStatusOpen && (
                 <div className="property-status-menu" role="listbox">
-                  {propertyStatusOptions.map((option) => (
+                  {(!status || propertyStatusOptions.includes(status) ? propertyStatusOptions : [...propertyStatusOptions, status]).map((option) => (
                     <button
                       key={option}
                       type="button"

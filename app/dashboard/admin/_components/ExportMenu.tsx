@@ -1,6 +1,11 @@
 "use client";
+import { usePermissions } from "@/src/lib/permissions";
 
 import { useEffect, useRef, useState } from "react";
+import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+
+const exportLabel = (filename: string) =>
+  filename.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 export type ExportColumn<T> = { header: string; value: (row: T) => string | number | null | undefined };
 
@@ -30,6 +35,7 @@ export function exportCsv<T>(filename: string, columns: ExportColumn<T>[], rows:
   const escape = (text: string) => (/[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
   const lines = [columns.map((c) => escape(c.header)).join(","), ...rows.map((row) => columns.map((c) => escape(cellText(c.value(row)))).join(","))];
   download(new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" }), `${filename}.csv`);
+  recordExport({ what: exportLabel(filename), format: "csv", rowCount: rows.length });
 }
 
 /** One workbook; each sheet is { name, columns, rows }. */
@@ -46,11 +52,18 @@ export async function exportXlsx(filename: string, sheets: { name: string; colum
   }
   const buffer = await workbook.xlsx.writeBuffer();
   download(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${filename}.xlsx`);
+  recordExport({
+    what: exportLabel(filename),
+    format: "xlsx",
+    rowCount: sheets.reduce((n, sheet) => n + sheet.rows.length, 0),
+    filters: sheets.length > 1 ? { sheets: sheets.map((sheet) => sheet.name) } : undefined,
+  });
 }
 
 /** Header "Export" button with a CSV / Excel menu, matching the admin buttons. */
-export default function ExportMenu<T>({ filename, columns, visibleRows, allRows, label = "Export" }: Props<T>) {
+export default function ExportMenu<T>({ filename, columns, visibleRows, allRows, label = "Export", permission = "export.reports" }: Props<T> & { permission?: string }) {
   const [open, setOpen] = useState(false);
+  const { can } = usePermissions();
   const [onlyShown, setOnlyShown] = useState(true);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -70,6 +83,8 @@ export default function ExportMenu<T>({ filename, columns, visibleRows, allRows,
     if (kind === "csv") exportCsv(filename, columns, rows);
     else await exportXlsx(filename, [{ name: filename, columns: columns as ExportColumn<unknown>[], rows }]);
   }
+
+  if (!can(permission)) return null;
 
   return (
     <div className="relative" ref={ref}>

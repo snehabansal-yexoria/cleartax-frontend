@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { exportRows, type ExportFormat, type ExportRequest } from "../lib/export";
 import { DownloadIcon } from "./icons";
 import { cx } from "./ui";
+import { usePermissions } from "@/src/lib/permissions";
 
 const FORMATS: { id: ExportFormat; label: string; hint: string }[] = [
   { id: "csv", label: "CSV", hint: "Plain data, opens anywhere" },
@@ -19,7 +20,10 @@ export function ExportMenu<T>({
   disabled,
   variant,
   onSelect,
+  permission = "export.reports",
 }: {
+  /** Permission key required to see this button (hidden without it). */
+  permission?: string;
   build: () => ExportRequest<T>;
   /** Takes over when set: called with the chosen format instead of exporting `build()` at once (for exports that must load data first). */
   onSelect?: (format: ExportFormat) => void;
@@ -29,6 +33,7 @@ export function ExportMenu<T>({
   variant?: "dark";
 }) {
   const [open, setOpen] = useState(false);
+  const { can } = usePermissions();
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,6 +51,8 @@ export function ExportMenu<T>({
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
+
+  if (!can(permission)) return null;
 
   return (
     <div ref={rootRef} style={{ position: "relative" }}>

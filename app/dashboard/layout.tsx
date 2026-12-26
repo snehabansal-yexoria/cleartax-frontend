@@ -62,6 +62,9 @@ import ReconciliationJobMonitor from "@/app/components/ReconciliationJobMonitor"
 import NotificationBell from "@/app/components/notifications/NotificationBell";
 import { fetchCurrentUser } from "@/app/components/currentUser";
 import ThemeToggle from "@/app/components/ThemeToggle";
+import MaintenanceBanner from "@/app/components/MaintenanceBanner";
+import { permissionForPath, usePermissions } from "@/src/lib/permissions";
+import { NoAccess } from "./_console/components/NoAccess";
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -416,6 +419,18 @@ const adminMenuItems: PortalMenuItem[] = [
       </svg>
     ),
   },
+  {
+    id: "permissions",
+    href: "/dashboard/admin/permissions",
+    label: "Permissions",
+    section: "CONFIGURATION",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="8" cy="15" r="4" />
+        <path d="M10.8 12.2L20 3M17 6l3 3M14 9l2 2" />
+      </svg>
+    ),
+  },
 ];
 
 const superAdminMenuItems: PortalMenuItem[] = [
@@ -514,6 +529,29 @@ const superAdminMenuItems: PortalMenuItem[] = [
     ),
   },
   {
+    id: "system-health",
+    href: "/dashboard/super-admin/system-health",
+    label: "System health",
+    section: "Platform",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 12h4l3-8 4 16 3-8h4" />
+      </svg>
+    ),
+  },
+  {
+    id: "system-settings",
+    href: "/dashboard/super-admin/settings",
+    label: "System settings",
+    section: "Platform",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" />
+      </svg>
+    ),
+  },
+  {
     id: "profile",
     href: "/dashboard/super-admin/profile",
     label: "My profile",
@@ -589,6 +627,18 @@ function superAdminWorkspaceMenuItems(orgId: string): PortalMenuItem[] {
       icon: (
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+        </svg>
+      ),
+    },
+    {
+      id: "ws-permissions",
+      href: `${base}/workspace/permissions`,
+      label: "Permissions",
+      section: "Control",
+      icon: (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="8" cy="15" r="4" />
+          <path d="M10.8 12.2L20 3M17 6l3 3M14 9l2 2" />
         </svg>
       ),
     },
@@ -715,6 +765,7 @@ export default function DashboardLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const permissions = usePermissions();
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.sessionStorage) {
@@ -861,7 +912,7 @@ export default function DashboardLayout({
   const workspaceOrgId =
     role === "super_admin" ? pathname.match(/^\/dashboard\/super-admin\/organisations\/([^/]+)\/workspace/)?.[1] : undefined;
 
-  const portalMenuItems =
+  const roleMenuItems =
     role === "super_admin"
       ? workspaceOrgId
         ? superAdminWorkspaceMenuItems(decodeURIComponent(workspaceOrgId))
@@ -871,6 +922,10 @@ export default function DashboardLayout({
         : role === "client" || role === "user"
           ? clientMenuItems
           : accountantMenuItems;
+  // Hide nav items the caller's permissions don't cover (fail-open until loaded).
+  const portalMenuItems = roleMenuItems.filter((item) => permissions.can(permissionForPath(item.href)));
+  const pagePermission = permissionForPath(pathname);
+  const pageDenied = !permissions.loading && !permissions.can(pagePermission);
 
   const portalTitle =
     role === "super_admin"
@@ -1517,7 +1572,9 @@ export default function DashboardLayout({
             </div>
           </header>
 
-          <main className={`accountant-main-content${isClientPage ? " client-main-content" : ""}`}>{children}</main>
+          <MaintenanceBanner />
+
+          <main className={`accountant-main-content${isClientPage ? " client-main-content" : ""}`}>{pageDenied ? <NoAccess permission={pagePermission} /> : children}</main>
         </div>
         <ReconciliationJobMonitor />
 
