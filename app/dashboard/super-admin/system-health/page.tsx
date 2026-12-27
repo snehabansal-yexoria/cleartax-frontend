@@ -60,29 +60,29 @@ export default function SystemHealthPage() {
         <Kpi
           label="Overall"
           loading={loading}
-          tone={h?.status === "ok" ? "good" : h?.status === "down" ? "bad" : "warn"}
-          value={labelFor(h?.status)}
+          tone={!h ? undefined : h.status === "ok" ? "good" : h.status === "down" ? "bad" : "warn"}
+          value={!h ? "Unavailable" : labelFor(h.status)}
           hint={h ? `Checked ${when(h.checked_at)}${h.version ? ` · ${h.version}` : ""}` : undefined}
         />
         <Kpi
           label="Database"
           loading={loading}
-          tone={db?.status === "ok" ? "good" : "bad"}
-          value={db?.status === "ok" ? `${db.latency_ms.toFixed(1)} ms` : labelFor(db?.status)}
+          tone={!db ? undefined : db.status === "ok" ? "good" : "bad"}
+          value={!db ? "Unavailable" : db.status === "ok" ? `${db.latency_ms.toFixed(1)} ms` : labelFor(db.status)}
           hint={db?.error ?? (db ? `Pool ${db.pool.acquired_conns}/${db.pool.max_conns} in use, ${db.pool.idle_conns} idle` : undefined)}
         />
         <Kpi
           label="Migration"
           loading={loading}
-          tone={db?.migration_dirty ? "bad" : undefined}
-          value={db?.migration_version != null ? String(db.migration_version).padStart(4, "0") : "—"}
-          hint={db?.migration_dirty ? "Dirty — a migration failed part-way" : "Clean"}
+          tone={!db ? undefined : db.migration_dirty ? "bad" : undefined}
+          value={!db ? "Unavailable" : db.migration_version != null ? String(db.migration_version).padStart(4, "0") : "—"}
+          hint={!db ? undefined : db.migration_dirty ? "Dirty — a migration failed part-way" : "Clean"}
         />
         <Kpi
           label="Server errors (24 h)"
           loading={loading}
-          tone={(h?.recent_errors.http_5xx_total_24h ?? 0) > 0 ? "bad" : "good"}
-          value={formatNumber(h?.recent_errors.http_5xx_total_24h ?? 0)}
+          tone={!h ? undefined : h.recent_errors.http_5xx_total_24h > 0 ? "bad" : "good"}
+          value={!h ? "Unavailable" : formatNumber(h.recent_errors.http_5xx_total_24h)}
           hint="HTTP 5xx responses"
         />
       </KpiGrid>
@@ -154,7 +154,7 @@ export default function SystemHealthPage() {
             { id: "status", header: "Last status", align: "right", cell: (r) => r.last_status },
             { id: "last", header: "Last seen", cell: (r) => when(r.last_at) },
           ]}
-          empty={<EmptyState title={loading ? "Loading…" : "No server errors in the last 24 hours"} />}
+          empty={<EmptyState title={loading ? "Loading…" : !h ? "Unavailable" : "No server errors in the last 24 hours"} />}
         />
       </Card>
 
@@ -171,7 +171,7 @@ export default function SystemHealthPage() {
             { id: "err", header: "Error", wrap: true, cell: (r) => r.error ?? "—" },
             { id: "req", header: "Request ID", cell: (r) => r.request_id ?? "—" },
           ]}
-          empty={<EmptyState title={loading ? "Loading…" : "No integration failures recorded"} />}
+          empty={<EmptyState title={loading ? "Loading…" : !h ? "Unavailable" : "No integration failures recorded"} />}
         />
       </Card>
     </>
