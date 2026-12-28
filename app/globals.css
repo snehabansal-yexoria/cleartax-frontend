@@ -19447,27 +19447,22 @@ html.dark .figma-select {
   display: flex;
   align-items: stretch;
   /* Stretch buttons to have the same height */
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
 }
 
-@media (max-width: 640px) {
-  .figma-type-row {
-    flex-wrap: wrap;
-  }
-}
-
 .figma-type-btn {
   flex: 1 1 0px;
-  min-width: 0;
-  /* Allow scaling down on narrow layouts */
+  min-width: min-content;
+  /* Never narrower than the longest word, so labels stay inside the button */
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 48px;
   height: auto;
-  padding: 8px 12px;
+  padding: 8px;
   border-radius: 24px;
   border: 1px solid #eaecf0;
   background: #ffffff;
