@@ -68,19 +68,66 @@ export function auditKind(eventType: string, category: string): AuditKind {
   return "Data change";
 }
 
-function display(value: unknown): string {
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+/** Who/when columns the page already shows, so they are not listed as changes. */
+const HIDDEN_KEYS = new Set(["ip_address", "user_agent", "updatedAt", "updatedBy", "updated_at", "updated_by", "changedAt", "changedBy", "changed_at", "changed_by"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const capitalise = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
+
+/** "export.audit_log" → "Export audit log", "invite_expiry_days" → "Invite expiry days". */
+function fieldLabel(key: string) {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._]+/g, " ").toLowerCase().trim();
+  return capitalise(words.replace(/\b(id|gst|abn|mfa)\b/g, (word) => word.toUpperCase()));
+}
+
+/** Built-in list ids read as their name: "md-bank-transfer" → "Bank transfer". */
+const listItemText = (value: unknown) =>
+  typeof value === "string" && /^[a-z]{2}-[a-z]/.test(value) ? capitalise(value.slice(3).replace(/-/g, " ")) : display(value);
+
+const MAX_LISTED = 8;
+
+function display(value: unknown, onOff = false): string {
   if (value == null || value === "") return "—";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "boolean") return onOff ? (value ? "On" : "Off") : value ? "Yes" : "No";
+  if (typeof value === "string" && ISO_TIME.test(value)) {
+    const at = new Date(value);
+    return Number.isNaN(at.getTime()) ? value : at.toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "—";
+    return value.length > MAX_LISTED ? `${value.length} items` : value.map(listItemText).join(value.some(isRecord) ? "; " : ", ");
+  }
+  if (isRecord(value)) {
+    const parts = Object.entries(value).map(([key, inner]) => `${fieldLabel(key)} ${display(inner, key.includes("."))}`);
+    return parts.length ? parts.join(", ") : "—";
+  }
   return String(value);
 }
 
-/** "field: old → new" pairs for every key that differs (or is set). */
-export function changePairs(before: Record<string, unknown> | null, after: Record<string, unknown> | null) {
+export type ChangePair = { field: string; before: string; after: string };
+
+/** "field: old → new" pairs, in plain words, for every key that differs (or is set). */
+export function changePairs(before: Record<string, unknown> | null, after: Record<string, unknown> | null, parent = ""): ChangePair[] {
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])];
   return keys
-    .filter((key) => !["ip_address", "user_agent"].includes(key))
-    .map((key) => ({ field: key.replace(/_/g, " "), before: display(before?.[key]), after: display(after?.[key]) }))
-    .filter((pair) => pair.before !== pair.after);
+    .filter((key) => !HIDDEN_KEYS.has(key))
+    .flatMap((key): ChangePair[] => {
+      const [from, to] = [before?.[key], after?.[key]];
+      // Grouped values (role permissions, feature flags): one line per value that changed.
+      if ((isRecord(from) || isRecord(to)) && (from == null || isRecord(from)) && (to == null || isRecord(to))) {
+        return changePairs(from ?? null, to ?? null, key);
+      }
+      // Dotted keys (export.audit_log) already name their group.
+      const field = fieldLabel(parent && !key.includes(".") ? `${parent} ${key}` : key);
+      const pair = { field, before: display(from, key.includes(".")), after: display(to, key.includes(".")) };
+      if (pair.before !== pair.after) return [pair];
+      // Same summary, different contents: a long list that was reordered or edited.
+      if (Array.isArray(from) && Array.isArray(to) && JSON.stringify(from) !== JSON.stringify(to)) {
+        return [{ ...pair, after: `${pair.after} (changed)` }];
+      }
+      return [];
+    });
 }
 
 function whatLabel(item: ApiAuditItem) {
@@ -102,6 +149,7 @@ export function toAuditEvent(item: ApiAuditItem, today = new Date()): AuditEvent
   const pairs = changePairs(item.before, item.after);
   return {
     id: item.log_id,
+    changes: pairs,
     daysAgo: Math.max(0, Math.round((startOfToday.getTime() - startOfDay.getTime()) / 86_400_000)),
     time: `${pad(at.getHours())}:${pad(at.getMinutes())}`,
     kind: auditKind(item.event_type, item.category),

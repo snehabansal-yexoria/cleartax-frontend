@@ -315,7 +315,10 @@ export default function DataSettingsPage() {
   }
 
   const total = list.items.reduce((sum, item) => sum + item.used, 0);
-  const lockedCount = list.items.filter((item) => (item.locked ?? isLockedValue(activeId, item.name))).length;
+  // A list the API lets nobody edit or delete from (property types) is locked as a whole.
+  const listLocked = list.canEdit === false && list.canDelete === false;
+  const isLocked = (item: Item) => listLocked || (item.locked ?? isLockedValue(activeId, item.name));
+  const lockedCount = list.items.filter(isLocked).length;
   const explainLock = (item: Item) => toast(`“${item.name}”: ${LOCKED_MESSAGE}`, undefined, true);
   const deleteTargets = deleting ? replacementsFor(activeId, list.items, deleting.item) : [];
   const deleteReady = deleting ? (deleting.item.used === 0 || (deleting.moveTo && deleting.confirm.trim() === "DELETE")) : false;
@@ -406,7 +409,7 @@ export default function DataSettingsPage() {
           <div className="flex flex-col gap-1.5 px-6 pb-5" onDragEnd={() => setDragId(null)}>
             {list.items.map((item, index) => {
               const isLifted = item.id === lifted || item.id === dragId;
-              const locked = (item.locked ?? isLockedValue(activeId, item.name));
+              const locked = isLocked(item);
               return (
                 <div
                   key={item.id}
@@ -440,6 +443,11 @@ export default function DataSettingsPage() {
                       </span>
                     ) : null}
                   </span>
+                  {item.parent ? (
+                    <span title="Parent category" className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
+                      {item.parent}
+                    </span>
+                  ) : null}
                   {item.type ? <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">{item.type}</span> : null}
                   <span className="w-36 text-right text-xs text-slate-500">{item.used.toLocaleString("en-AU")} in use</span>
                   <div className="flex gap-1.5">
@@ -469,7 +477,7 @@ export default function DataSettingsPage() {
                           type="button"
                           className={btnDangerSm}
                           disabled={list.canDelete === false}
-                          onClick={() => setDeleting({ item, moveTo: replacementsFor(activeId, list.items, item)[0]?.id ?? "", confirm: "" })}
+                          onClick={() => setDeleting({ item, moveTo: "", confirm: "" })}
                         >
                           Delete
                         </button>
@@ -585,6 +593,9 @@ export default function DataSettingsPage() {
                   <span className="text-red-700">No compatible value to move them to. Add one first, or rename this value instead.</span>
                 ) : null}
                 <select className={inputClass} value={deleting.moveTo} onChange={(event) => setDeleting({ ...deleting, moveTo: event.target.value })}>
+                  <option value="" disabled>
+                    Select {/^[aeiou]/i.test(list.noun) ? "an" : "a"} {list.noun}
+                  </option>
                   {deleteTargets.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Skeleton } from "boneyard-js/react";
 import { PropertyDetailSkeleton } from "@/app/components/PortalSkeletons";
 import { getSession } from "@/src/lib/session";
+import { fetchMasterData, myOrgId } from "@/app/dashboard/_console/lib/masterDataApi";
 import type {
   CoreDepreciationList,
   CoreEntity,
@@ -275,6 +276,17 @@ function syncParentWithSubcategories(row: ReviewLine): ReviewLine {
   };
 }
 
+/** Category name → position in the admin's Data settings list; empty when it can't be loaded. */
+async function loadCategoryOrder(): Promise<Map<string, number>> {
+  try {
+    const lists = await fetchMasterData(await myOrgId());
+    const values = lists.find((list) => list.id === "categories")?.values ?? [];
+    return new Map(values.map((value, index) => [value.name.toLowerCase().trim(), index]));
+  } catch {
+    return new Map();
+  }
+}
+
 export default function LogitFormReview({
   propertyId,
   backHref,
@@ -337,7 +349,7 @@ export default function LogitFormReview({
         const token = session.getIdToken().getJwtToken();
 
         // 1. Fetch property and categories
-        const [propertyRes, categoriesRes, revenueRes] = await Promise.all([
+        const [propertyRes, categoriesRes, revenueRes, categoryOrder] = await Promise.all([
           fetch(`/api/properties/${encodeURIComponent(propertyId)}`, {
             headers: { Authorization: `Bearer ${token}` },
           }),
@@ -347,6 +359,7 @@ export default function LogitFormReview({
           fetch(`/api/transactions/categories?type=revenue`, {
             headers: { Authorization: `Bearer ${token}` },
           }),
+          loadCategoryOrder(),
         ]);
 
         if (cancelled) return;
@@ -378,8 +391,10 @@ export default function LogitFormReview({
           fetchedCategories = [...fetchedCategories, ...(revData.items ?? [])];
         }
 
-        // Sort categories by database ID numerically to keep consistent rendering order
-        fetchedCategories.sort((a, b) => Number(a.id) - Number(b.id));
+        // The admin's order from Data settings; database ID for anything not in it.
+        const rank = (cat: CoreTransactionCategory) =>
+          categoryOrder.get(cat.name.toLowerCase().trim()) ?? Number.MAX_SAFE_INTEGER;
+        fetchedCategories.sort((a, b) => rank(a) - rank(b) || Number(a.id) - Number(b.id));
 
         if (cancelled) return;
 

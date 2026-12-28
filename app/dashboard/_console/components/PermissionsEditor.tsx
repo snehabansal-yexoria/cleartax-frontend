@@ -183,12 +183,12 @@ export function PermissionsEditor({ orgId, orgName }: { orgId: string; orgName?:
       {saved ? <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{saved}</p> : null}
       {groups.map(([group, keys]) => (
         <section key={group} className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[640px] table-fixed text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-left">
-                <th className="px-4 py-2 font-semibold">{GROUP_LABEL[group] ?? group}</th>
+                <th className="w-[40%] px-4 py-2 font-semibold">{GROUP_LABEL[group] ?? group}</th>
                 {ROLES.map((r) => (
-                  <th key={r.id} className="px-3 py-2 text-center font-medium">{r.label}</th>
+                  <th key={r.id} className="w-[15%] px-3 py-2 text-center font-medium">{r.label}</th>
                 ))}
               </tr>
             </thead>

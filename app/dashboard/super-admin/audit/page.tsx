@@ -170,7 +170,17 @@ export default function SuperAdminAuditPage() {
               wrap: true,
               cell: (event) => (
                 <span className="cpc-small" style={{ overflowWrap: "anywhere" }}>
-                  <span className="cpc-muted">{event.before}</span> → <strong>{event.after}</strong>
+                  {event.changes?.length ? (
+                    event.changes.map((change, index) => (
+                      <span key={index} style={{ display: "block" }}>
+                        {change.field}: <span className="cpc-muted">{change.before}</span> → <strong>{change.after}</strong>
+                      </span>
+                    ))
+                  ) : (
+                    <>
+                      <span className="cpc-muted">{event.before}</span> → <strong>{event.after}</strong>
+                    </>
+                  )}
                 </span>
               ),
             },

@@ -238,6 +238,8 @@ export type AuditEvent = {
   module: string;
   before: string;
   after: string;
+  /** Real events: each changed field with its old and new value. */
+  changes?: { field: string; before: string; after: string }[];
 };
 
 const E = (
