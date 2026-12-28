@@ -48,6 +48,14 @@ function toDataList(list: ApiOrgList): DataList {
   };
 }
 
+/** "cost_base" → "Cost base". For display only: what is stored and sent to the API stays as it is. */
+const readable = (text: string) => {
+  const words = text.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+/** Built-in document types are stored as system names (bank_statement); the other lists already hold readable ones. */
+const labelOf = (listId: ListId, item: Item) => (listId === "document-types" && !item.custom ? readable(item.name) : item.name);
+
 /** The name to send back: strip the "4000 · " display prefix for account codes. */
 const plainName = (item: Item, name: string) => (item.code && name.startsWith(`${item.code} · `) ? name.slice(item.code.length + 3) : name);
 /**
@@ -72,7 +80,7 @@ const TYPES = ["Expense", "Revenue", "Capital"];
 
 const btn = "inline-flex items-center gap-2 px-4 py-2 border border-slate-200 bg-white rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
 const btnSm = "px-3 py-1.5 border border-slate-200 bg-white rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
-const btnDangerSm = "px-3 py-1.5 border border-red-200 bg-red-50 rounded-lg text-xs font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer";
+const btnDangerSm = "px-3 py-1.5 border border-red-200 bg-red-50 rounded-lg text-xs font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
 const inputClass = "h-10 px-3.5 border border-slate-200 rounded-lg text-[13px] text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-sans";
 const labelClass = "text-[11px] font-bold text-slate-400 uppercase tracking-wider";
 
@@ -238,7 +246,7 @@ export default function DataSettingsPage() {
       toast(`“${name}” not added: ${errorText(error)}`, undefined, true);
       return;
     }
-    const item: Item = { id: created.id, name: created.name, used: 0, type: created.type, locked: created.locked };
+    const item: Item = { id: created.id, name: created.name, used: 0, type: created.type, locked: created.locked, custom: true };
     const next = list.items.slice();
     const index = newPosition === "top" ? 0 : newPosition === "end" ? next.length : Math.min(next.length, Number(newPosition) + 1);
     next.splice(index, 0, item);
@@ -253,9 +261,12 @@ export default function DataSettingsPage() {
 
   async function saveEdit() {
     if (!editing || !editing.name.trim() || !orgId) return;
+    const typed = editing.name.trim();
+    // Saving without a change keeps the stored name, not its readable form.
+    const name = typed === labelOf(activeId, editing.item) ? editing.item.name : typed;
     try {
       await updateListValue(orgId, activeId, editing.item.id, {
-        name: plainName(editing.item, editing.name.trim()),
+        name: plainName(editing.item, name),
         type: list.hasType ? editing.type : undefined,
       });
     } catch (error) {
@@ -264,9 +275,9 @@ export default function DataSettingsPage() {
     }
     updateItems(
       activeId,
-      list.items.map((item) => (item.id === editing.item.id ? { ...item, name: editing.name.trim(), type: list.hasType ? editing.type : item.type } : item)),
+      list.items.map((item) => (item.id === editing.item.id ? { ...item, name, type: list.hasType ? editing.type : item.type } : item)),
     );
-    toast(`“${editing.name.trim()}” saved.`);
+    toast(`“${typed}” saved.`);
     setEditing(null);
   }
 
@@ -277,7 +288,7 @@ export default function DataSettingsPage() {
     try {
       await deleteListValue(orgId, activeId, item.id, item.used > 0 ? moveTo : undefined);
     } catch (error) {
-      toast(`“${item.name}” not deleted: ${errorText(error)}`, undefined, true);
+      toast(`“${labelOf(activeId, item)}” not deleted: ${errorText(error)}`, undefined, true);
       setDeleting(null);
       return;
     }
@@ -287,7 +298,7 @@ export default function DataSettingsPage() {
     updateItems(activeId, next);
     setSavedOrder((all) => ({ ...all, [activeId]: next.map((entry) => entry.id) }));
     const target = list.items.find((entry) => entry.id === moveTo);
-    toast(item.used && target ? `“${item.name}” deleted. ${item.used.toLocaleString("en-AU")} moved to “${target.name}”.` : `“${item.name}” deleted.`);
+    toast(item.used && target ? `“${labelOf(activeId, item)}” deleted. ${item.used.toLocaleString("en-AU")} moved to “${labelOf(activeId, target)}”.` : `“${labelOf(activeId, item)}” deleted.`);
     setDeleting(null);
   }
 
@@ -315,8 +326,11 @@ export default function DataSettingsPage() {
   }
 
   const total = list.items.reduce((sum, item) => sum + item.used, 0);
-  const lockedCount = list.items.filter((item) => (item.locked ?? isLockedValue(activeId, item.name))).length;
-  const explainLock = (item: Item) => toast(`“${item.name}”: ${LOCKED_MESSAGE}`, undefined, true);
+  // A list the API lets nobody edit or delete from (property types) is locked as a whole.
+  const listLocked = list.canEdit === false && list.canDelete === false;
+  const isLocked = (item: Item) => listLocked || (item.locked ?? isLockedValue(activeId, item.name));
+  const lockedCount = list.items.filter(isLocked).length;
+  const explainLock = (item: Item) => toast(`“${labelOf(activeId, item)}”: ${LOCKED_MESSAGE}`, undefined, true);
   const deleteTargets = deleting ? replacementsFor(activeId, list.items, deleting.item) : [];
   const deleteReady = deleting ? (deleting.item.used === 0 || (deleting.moveTo && deleting.confirm.trim() === "DELETE")) : false;
 
@@ -406,7 +420,7 @@ export default function DataSettingsPage() {
           <div className="flex flex-col gap-1.5 px-6 pb-5" onDragEnd={() => setDragId(null)}>
             {list.items.map((item, index) => {
               const isLifted = item.id === lifted || item.id === dragId;
-              const locked = (item.locked ?? isLockedValue(activeId, item.name));
+              const locked = isLocked(item);
               return (
                 <div
                   key={item.id}
@@ -432,7 +446,7 @@ export default function DataSettingsPage() {
                   </span>
                   <span className="w-6 text-right text-xs text-slate-400 tabular-nums">{index + 1}</span>
                   <span className="flex-1 font-medium text-slate-900 flex items-center gap-2">
-                    {item.name}
+                    {labelOf(activeId, item)}
                     {locked ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-slate-100 text-slate-600">
                         <LockIcon className="w-3 h-3" />
@@ -440,20 +454,25 @@ export default function DataSettingsPage() {
                       </span>
                     ) : null}
                   </span>
-                  {item.type ? <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">{item.type}</span> : null}
+                  {item.parent ? (
+                    <span title="Parent category" className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
+                      {item.parent}
+                    </span>
+                  ) : null}
+                  {item.type ? <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">{readable(item.type)}</span> : null}
                   <span className="w-36 text-right text-xs text-slate-500">{item.used.toLocaleString("en-AU")} in use</span>
                   <div className="flex gap-1.5">
-                    <button type="button" className={btnSm} aria-label={`Move ${item.name} up`} disabled={index === 0} onClick={() => move(index, index - 1)}>
+                    <button type="button" className={btnSm} aria-label={`Move ${labelOf(activeId, item)} up`} disabled={index === 0} onClick={() => move(index, index - 1)}>
                       ↑
                     </button>
-                    <button type="button" className={btnSm} aria-label={`Move ${item.name} down`} disabled={index === list.items.length - 1} onClick={() => move(index, index + 1)}>
+                    <button type="button" className={btnSm} aria-label={`Move ${labelOf(activeId, item)} down`} disabled={index === list.items.length - 1} onClick={() => move(index, index + 1)}>
                       ↓
                     </button>
                     {locked ? (
                       <button
                         type="button"
                         className={`${btnSm} inline-flex items-center gap-1.5`}
-                        aria-label={`Why ${item.name} is locked`}
+                        aria-label={`Why ${labelOf(activeId, item)} is locked`}
                         title={LOCKED_MESSAGE}
                         onClick={() => explainLock(item)}
                       >
@@ -462,14 +481,14 @@ export default function DataSettingsPage() {
                       </button>
                     ) : (
                       <>
-                        <button type="button" className={btnSm} disabled={list.canEdit === false} onClick={() => setEditing({ item, name: item.name, type: item.type ?? "Expense" })}>
+                        <button type="button" className={btnSm} disabled={list.canEdit === false} onClick={() => setEditing({ item, name: labelOf(activeId, item), type: item.type ?? "Expense" })}>
                           Edit
                         </button>
                         <button
                           type="button"
                           className={btnDangerSm}
                           disabled={list.canDelete === false}
-                          onClick={() => setDeleting({ item, moveTo: replacementsFor(activeId, list.items, item)[0]?.id ?? "", confirm: "" })}
+                          onClick={() => setDeleting({ item, moveTo: "", confirm: "" })}
                         >
                           Delete
                         </button>
@@ -503,7 +522,7 @@ export default function DataSettingsPage() {
                 <option value="top">At the top</option>
                 {list.items.map((item, index) => (
                   <option key={item.id} value={String(index)}>
-                    After “{item.name}”
+                    After “{labelOf(activeId, item)}”
                   </option>
                 ))}
               </select>
@@ -560,7 +579,7 @@ export default function DataSettingsPage() {
       {/* Delete */}
       {deleting ? (
         <Dialog
-          title={`Delete “${deleting.item.name}”?`}
+          title={`Delete “${labelOf(activeId, deleting.item)}”?`}
           onClose={() => setDeleting(null)}
           footer={
             <>
@@ -585,9 +604,12 @@ export default function DataSettingsPage() {
                   <span className="text-red-700">No compatible value to move them to. Add one first, or rename this value instead.</span>
                 ) : null}
                 <select className={inputClass} value={deleting.moveTo} onChange={(event) => setDeleting({ ...deleting, moveTo: event.target.value })}>
+                  <option value="" disabled>
+                    Select {/^[aeiou]/i.test(list.noun) ? "an" : "a"} {list.noun}
+                  </option>
                   {deleteTargets.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name}
+                      {labelOf(activeId, item)}
                     </option>
                   ))}
                 </select>

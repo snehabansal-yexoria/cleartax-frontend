@@ -10,6 +10,11 @@ import TransactionsOverview from "./_components/TransactionsOverview";
 import { RANGE_PRESETS, isoDay, resolveRange, type RangeId } from "../_console/components/DateRange";
 import { lastActiveLabel, money, useOrgResource, type ReportAccountant } from "./_lib/reportData";
 
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
 type PortfolioResponse = {
   totals: { revenue: number; expenses: number; net: number; portfolioValue: number; clients: number; properties: number; entities: number };
   monthly: { month: string; income: number; expense: number }[];
@@ -430,7 +435,7 @@ export default function AdminPage() {
         {/* Header bar */}
         <header className="admin-dashboard-header">
           <div className="admin-header-title">
-            <h1>Good morning</h1>
+            <h1>{greeting()}</h1>
             <p>Here&apos;s how {organizationName || "your organisation"} is performing — {range.label}</p>
           </div>
           <div className="admin-header-actions">
