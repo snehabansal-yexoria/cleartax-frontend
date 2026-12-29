@@ -1,6 +1,7 @@
 "use client";
 
 import { Skeleton } from "boneyard-js/react";
+import { FitText } from "@/app/components/ui/FitText";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -423,7 +424,7 @@ export default function AccountantPage() {
               </div>
             </div>
             <div className="accountant-summary-card-body">
-              <h2>{formatCurrency(summaryStats?.totalMarketValue ?? 0)}</h2>
+              <FitText as="h2">{formatCurrency(summaryStats?.totalMarketValue ?? 0)}</FitText>
               <span>Estimated asset valuation</span>
             </div>
           </article>

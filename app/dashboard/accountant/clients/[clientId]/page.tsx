@@ -1,6 +1,7 @@
 "use client";
 
 import { recordExport } from "@/app/dashboard/_console/lib/recordExport";
+import { FitText } from "@/app/components/ui/FitText";
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -789,7 +790,7 @@ function ClientDetailPageContent() {
         </div>
       </header>
 
-      <div className="client-stat-grid" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+      <div className="client-stat-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))" }}>
         <article className="client-stat-card">
           <span className="client-stat-icon is-entity">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -832,7 +833,7 @@ function ClientDetailPageContent() {
           </div>
         </article>
         <article className="client-stat-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, minWidth: 0 }}>
             <span style={{ fontSize: '14px', fontWeight: 600, color: '#454a55', display: 'flex', alignItems: 'center', gap: '4px' }}>
               Market Value
               <span title="Estimated market value of all active properties" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
@@ -843,9 +844,9 @@ function ClientDetailPageContent() {
                 </svg>
               </span>
             </span>
-            <strong style={{ fontSize: '28px', fontWeight: 800, color: '#000000', marginTop: '4px' }}>
+            <FitText style={{ fontSize: '28px', fontWeight: 800, color: '#000000', marginTop: '4px' }}>
               {isClientLoading ? "—" : `A$ ${(client?.totalMarketValue ?? 180000).toLocaleString("en-AU")}`}
-            </strong>
+            </FitText>
             <span style={{ fontSize: '12px', color: '#667085', fontWeight: 500 }}>
               Across {totalProperties} {totalProperties === 1 ? "property" : "properties"}
             </span>

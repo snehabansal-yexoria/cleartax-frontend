@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { StatValueSkeleton, TextSkeleton } from "@/app/components/PortalSkeletons";
 import { RegionError } from "@/app/components/ui/RegionError";
+import { FitText } from "@/app/components/ui/FitText";
 import type { AsyncRegion } from "@/app/components/useAsyncRegion";
 import { formatCurrency } from "@/src/lib/currency";
 import { isPending } from "./types";
@@ -92,7 +93,7 @@ export default function EntityStatCards({
         className="client-stat-card is-compact"
         aria-busy={isPending(marketValue.status) || undefined}
       >
-        <div className="client-stat-copy">
+        <div className="client-stat-copy" style={{ flex: 1 }}>
           <span className="client-stat-label">
             Market Value
             <button
@@ -108,13 +109,13 @@ export default function EntityStatCards({
               </svg>
             </button>
           </span>
-          <strong className="client-stat-value">
+          <FitText className="client-stat-value" fit={marketValue.status === "ready"}>
             <StatValue
               region={marketValue}
               render={(data) => formatCurrency(data.value)}
               errorMessage="Couldn't load market value"
             />
-          </strong>
+          </FitText>
           <span className="client-stat-sub">
             {marketValue.status === "ready" && marketValue.data ? (
               `Across ${marketValue.data.propertyCount} ${marketValue.data.propertyCount === 1 ? "property" : "properties"}`

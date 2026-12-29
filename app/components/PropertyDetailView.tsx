@@ -1100,15 +1100,13 @@ export default function PropertyDetailView({
   );
 
   /**
-   * Settlement Difference = Property Cost (from transactions) − Amount Settled
-   * By. It is 0 when the purchase is fully funded (deposit + loan + bank …).
-   * The manual Property Cost Base is not part of it: that is the CGT cost
-   * base, a different question. (Changed 2026-12-22 at the client's request;
-   * it used to be manual − (Property Cost + funding), comparing two unrelated
-   * figures.)
+   * Settlement Difference = Total Property Cost Base (manual items +
+   * transactions) − Amount Settled By. It is 0 when the purchase is fully
+   * funded (deposit + loan + bank …). (Changed 2026-12-29: it used to leave
+   * the manual items out, so it did not match the total shown above it.)
    */
   const settlementDifference = useMemo(
-    () => subtractTriples(costBaseTotals.propertyCost, fundingTotals),
+    () => subtractTriples(costBaseTotals.total, fundingTotals),
     [costBaseTotals, fundingTotals],
   );
 
@@ -1171,7 +1169,7 @@ export default function PropertyDetailView({
     lines.push("");
 
     lines.push(["", "", "Gross", "GST", "Net"].map(esc).join(","));
-    lines.push(["Property Cost (from transactions)", "", ...triple(costBaseTotals.propertyCost)].map(esc).join(","));
+    lines.push(["Total Property Cost Base", "", ...triple(costBaseTotals.total)].map(esc).join(","));
     lines.push(["- Amount Settled By", "", ...triple(fundingTotals)].map(esc).join(","));
     lines.push(["Settlement Difference", "", ...triple(settlementDifference)].map(esc).join(","));
 
@@ -3344,13 +3342,12 @@ export default function PropertyDetailView({
                 border: "1px solid #f1f5f9",
                 padding: "20px 24px",
               }}>
-                {/* The cost base first, then everything under Settlement
-                    Entries (Property Cost + Amount Settled By) deducted from
-                    it. The result is the gap. */}
+                {/* The same total as the Property Cost Base table above, less
+                    Amount Settled By. The result is the gap. */}
                 <TripleSummary
                   tone="light"
                   rows={[
-                    { label: "Property Cost (from transactions)", value: costBaseTotals.propertyCost },
+                    { label: "Total Property Cost Base", value: costBaseTotals.total },
                     { label: "− Amount Settled By", value: fundingTotals },
                   ]}
                   result={{ label: "Settlement Difference", value: settlementDifference }}
