@@ -1255,12 +1255,12 @@ export default function DashboardLayout({
     }
 
     // Desktop styling with Tailwind matching Figma
-    const navItemClass = `w-full ${adminLook ? "h-10 min-h-10 py-1" : "h-12 py-2.5"} px-2.5 rounded-xl flex items-center justify-start gap-3.5 transition-all duration-200 ${isActive
+    const navItemClass = `w-full ${adminLook ? "h-10 min-h-8 py-0" : "h-12 py-2.5"} px-2.5 rounded-xl flex items-center justify-start gap-3.5 transition-all duration-200 ${isActive
       ? "bg-white/12 text-white shadow-sm"
       : "text-white/80 hover:text-white hover:bg-white/5"
       }`;
 
-    const iconWrapperClass = `${adminLook ? "w-11 h-9" : "w-11 h-11"} min-w-11 flex items-center justify-center rounded-lg transition-all duration-200 [&>svg]:w-5 [&>svg]:h-5 [&>svg]:fill-none [&>svg]:stroke-current [&>svg]:stroke-[1.8] [&>svg]:stroke-round [&>svg]:stroke-linejoin ${isActive ? "text-white" : "text-white/80"
+    const iconWrapperClass = `${adminLook ? "w-11 h-8" : "w-11 h-11"} min-w-11 flex items-center justify-center rounded-lg transition-all duration-200 [&>svg]:w-5 [&>svg]:h-5 [&>svg]:fill-none [&>svg]:stroke-current [&>svg]:stroke-[1.8] [&>svg]:stroke-round [&>svg]:stroke-linejoin ${isActive ? "text-white" : "text-white/80"
       }`;
 
     const labelClass = `${adminLook ? 'font-normal' : 'font-semibold'} text-[15px] tracking-wide transition-all duration-300 ${isActive ? "text-white" : "text-white/80"
@@ -1358,7 +1358,7 @@ export default function DashboardLayout({
                     <div key={item.id || idx} className="contents">
                       {showHeader && (
                         <div
-                          className={`text-white/40 text-[10px] ${adminLook ? 'font-normal mt-2.5 mb-0.5' : 'font-extrabold mt-4 mb-1'} tracking-wider uppercase px-3.5 select-none transition-all duration-300 opacity-0 max-w-0 overflow-hidden group-hover/sidebar:opacity-100 group-hover/sidebar:max-w-xs`}
+                          className={`shrink-0 text-white/40 text-[10px] ${adminLook ? 'font-normal mt-2.5 mb-0.5' : 'font-extrabold mt-4 mb-1'} tracking-wider uppercase px-3.5 select-none transition-all duration-300 opacity-0 max-w-0 overflow-hidden group-hover/sidebar:opacity-100 group-hover/sidebar:max-w-xs`}
                         >
                           {item.section}
                         </div>
