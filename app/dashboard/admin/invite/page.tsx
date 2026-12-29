@@ -39,7 +39,6 @@ interface FormState {
   email: string;
   role: "client" | "accountant" | "regional_manager";
   assignedAccountantId: string;
-  personalMessage: string;
 }
 
 interface SuccessInfo {
@@ -73,7 +72,6 @@ const INITIAL_FORM_STATE: FormState = {
   email: "",
   role: "client",
   assignedAccountantId: "",
-  personalMessage: "",
 };
 
 const ROLE_LABELS: Record<string, string> = {
@@ -295,7 +293,6 @@ export default function InviteUserByAdmin() {
           email: email.trim(),
           role,
           full_name: fullName,
-          personal_message: form.personalMessage.trim() || undefined,
         }),
       });
 
@@ -590,10 +587,8 @@ export default function InviteUserByAdmin() {
               </div>
             </div>
 
-            {/* Form details section aligned in columns */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start mt-6">
-              
-              {/* Column 1: Invite Details Card */}
+            <div className="mt-6 max-w-[800px]">
+              {/* Invite Details Card */}
               <div className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-sm">
                 <h3 className="text-[14.5px] font-bold text-[#0f172a] mb-4">Invite details</h3>
                 
@@ -795,18 +790,6 @@ export default function InviteUserByAdmin() {
                     </div>
                   )}
 
-                  {/* Personal message */}
-                  <div>
-                    <label className="block text-[12px] font-semibold text-slate-700 mb-1.5">Personal message (optional)</label>
-                    <textarea
-                      rows={4}
-                      placeholder="Add a personal note to the invite email..."
-                      value={form.personalMessage}
-                      onChange={(e) => handleFormChange("personalMessage", e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-[13px] text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition duration-200 resize-none"
-                    />
-                  </div>
-
                   {/* Buttons */}
                   <div className="flex gap-2.5 pt-2">
                     <button
@@ -834,60 +817,12 @@ export default function InviteUserByAdmin() {
                       Clear
                     </button>
                   </div>
+
+                  <p className="text-[11.5px] text-[#64748b] font-normal leading-relaxed select-none">
+                    The invite link expires after 24 hours. If a link expires before activation, resend it from Pending invites.
+                  </p>
                 </form>
               </div>
-
-              {/* Column 2: Email Preview card */}
-              <div className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-sm">
-                <h3 className="text-[14.5px] font-bold text-[#0f172a] mb-4">Email preview</h3>
-                
-                {/* Mock email template envelope */}
-                <div className="border border-slate-200/70 rounded-xl bg-[#f8f9fa] p-5 space-y-4">
-                  <div className="border-b border-slate-200/40 pb-3">
-                    <span className="text-[15px] font-bold text-slate-900 block">Welcome to ClearPortfolio</span>
-                  </div>
-                  
-                  <div className="space-y-3.5 text-[13px] text-slate-600 font-normal leading-relaxed">
-                    <p>
-                      Hello <strong className="text-slate-800 font-bold">{form.firstName.trim() || "[First name]"}</strong>,
-                    </p>
-                    <p>
-                      {"You've"} been invited to join ClearPortfolio as a{" "}
-                      <strong className="text-[#1a73e8] font-bold">
-                        {displayRoleText(form.role)}
-                      </strong>.
-                    </p>
-                    
-                    {form.personalMessage.trim() && (
-                      <div className="p-3 bg-white border-l-4 border-blue-500 rounded text-slate-600 text-[12px] italic my-2 animate-fade-in break-words">
-                        &quot;{form.personalMessage}&quot;
-                      </div>
-                    )}
-
-                    <p>Click the button below to set your password and access your account.</p>
-                    
-                    <div className="pt-2">
-                      <button
-                        type="button"
-                        className="px-4.5 py-2.5 bg-[#0f172a] text-white font-semibold text-[12px] rounded-lg shadow cursor-default flex items-center gap-1.5 transition hover:bg-[#1e293b]"
-                      >
-                        Set up your account
-                        <span className="text-[11px] font-bold">→</span>
-                      </button>
-                    </div>
-                    
-                    <p className="text-[11px] text-slate-400 mt-4 select-none">This link expires in 24 hours.</p>
-                  </div>
-                </div>
-
-                <p className="text-[11.5px] text-[#64748b] font-normal mt-4 leading-relaxed select-none">
-                  The invite link expires after 24 hours. If a link expires before activation, resend it from Pending invites.
-                </p>
-              </div>
-
-              {/* Column 3: Empty space */}
-              <div className="hidden lg:block lg:col-span-1" />
-
             </div>
 
             {/* Success details block */}

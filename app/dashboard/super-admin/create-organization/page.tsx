@@ -26,7 +26,6 @@ type Form = {
   adminLastName: string;
   adminEmail: string;
   adminPhone: string;
-  message: string;
 };
 
 const EMPTY: Form = {
@@ -44,7 +43,6 @@ const EMPTY: Form = {
   adminLastName: "",
   adminEmail: "",
   adminPhone: "",
-  message: "",
 };
 
 const TIME_ZONES = [
@@ -367,15 +365,6 @@ export default function CreateOrganisationPage() {
                 {text("adminLastName", "Last name *", { placeholder: "e.g. Pike" })}
                 {text("adminEmail", "Email *", { type: "email", placeholder: "sarah@bluegum.com.au" })}
                 {text("adminPhone", "Phone", { type: "tel", placeholder: "+61", autoComplete: "tel" })}
-                <Field label="Personal message (optional)" htmlFor="co-message" className="cpc-span-all">
-                  <textarea
-                    id="co-message"
-                    className="cpc-textarea"
-                    placeholder="Short note added to the invite email"
-                    value={form.message}
-                    onChange={(e) => set("message", e.target.value)}
-                  />
-                </Field>
               </div>
               <p className="cpc-small cpc-muted">The invite link expires after 24 hours and can be resent from the Admins page.</p>
             </>
