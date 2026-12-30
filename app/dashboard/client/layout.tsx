@@ -6,12 +6,30 @@ import { usePathname, useRouter } from "next/navigation";
 import { useMockClientApi } from "./mockApiInterceptor";
 import { ClientLogoutProvider } from "./ClientLogoutAnimation";
 
+type ClientTab = 'home' | 'activity' | 'property' | 'entity' | 'insights';
+
+// Which bottom-nav tab is lit for the current page. Reads window, so call it
+// only on the client (the nav renders only once isMobile has been measured).
+function tabForPage(pathname: string): ClientTab {
+  // Reports live inside Insights on a phone (Insights → Reports tab), so a
+  // report page keeps Insights lit rather than falling through to Home.
+  if (pathname.includes('/reports')) return 'insights';
+  if (pathname.includes('/transactions')) return 'activity';
+  if (pathname.includes('/properties') || pathname.includes('/property')) return 'property';
+  if (pathname.includes('/entities') || pathname.includes('/entity')) return 'entity';
+  if (pathname.includes('/insights')) return 'insights';
+  const view = new URLSearchParams(window.location.search).get('view');
+  if (view === 'property') return 'property';
+  if (view === 'insights') return 'insights';
+  return 'home';
+}
+
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   useMockClientApi();
   const [isMobile, setIsMobile] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<'home' | 'activity' | 'property' | 'entity' | 'insights'>('home');
+  const activeTab: ClientTab = isMobile ? tabForPage(pathname) : 'home';
 
   useEffect(() => {
     const handleResize = () => {
@@ -22,34 +40,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  useEffect(() => {
-    if (!isMobile) return;
-    // Reports live inside Insights on a phone (Insights → Reports tab), so a
-    // report page keeps Insights lit rather than falling through to Home.
-    if (pathname.includes('/reports')) {
-      setActiveTab('insights');
-    } else if (pathname.includes('/transactions')) {
-      setActiveTab('activity');
-    } else if (pathname.includes('/properties') || pathname.includes('/property')) {
-      setActiveTab('property');
-    } else if (pathname.includes('/entities') || pathname.includes('/entity')) {
-      setActiveTab('entity');
-    } else if (pathname.includes('/insights')) {
-      setActiveTab('insights');
-    } else {
-      const searchParams = new URLSearchParams(window.location.search);
-      const view = searchParams.get('view');
-      if (view === 'property') {
-        setActiveTab('property');
-      } else if (view === 'insights') {
-        setActiveTab('insights');
-      } else {
-        setActiveTab('home');
-      }
-    }
-  }, [isMobile, pathname]);
-
-  const handleNavClick = (view: 'home' | 'activity' | 'property' | 'entity' | 'insights') => {
+  const handleNavClick = (view: ClientTab) => {
     if (view === 'home') {
       router.push('/dashboard/client');
     } else if (view === 'activity') {

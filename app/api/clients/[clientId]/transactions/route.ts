@@ -6,6 +6,7 @@ import {
   renderUpstreamError,
 } from "@/src/lib/coreApiProxy";
 import { findDirectoryUserByIdentity } from "@/src/lib/userDirectory";
+import { guardRequest } from "@/src/lib/accessStatus";
 
 type RouteContext = { params: Promise<{ clientId: string }> };
 
@@ -20,7 +21,10 @@ export async function GET(req: Request, context: RouteContext) {
   try {
     // The core API scopes and sorts the page; the directory lookup only fills
     // in the client's display name when the upstream row lacks one.
-    const [page, client] = await Promise.all([
+    // The name lookup reads Postgres directly, so the caller is verified and
+    // checked (suspended organisation / disabled account) alongside it.
+    const [guard, page, client] = await Promise.all([
+      guardRequest(req),
       listCoreTransactionsByClient(
         token,
         clientId,
@@ -28,6 +32,7 @@ export async function GET(req: Request, context: RouteContext) {
       ),
       findDirectoryUserByIdentity({ id: clientId }),
     ]);
+    if (!guard.ok) return guard.response;
     const clientName = client?.fullName ?? "";
 
     return NextResponse.json({

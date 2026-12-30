@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { OrgStatusBadge, SuspendedOrgBanner } from "../../../../_console/components/OrgStatus";
 import { useWorkspaceOrg, workspacePath } from "../../../../_console/components/Workspace";
 import { ApiPending, BackLink, Card, Kpi, KpiGrid, Notice, PageHeader, Skeleton } from "../../../../_console/components/ui";
 import { formatMoney, formatNumber } from "../../../../_console/lib/format";
@@ -12,6 +14,7 @@ const TOTALS = "Needs organisation totals API";
 export default function OrganisationWorkspacePage() {
   const { orgId, org, loading } = useWorkspaceOrg();
   const realMetrics = useOrgMetrics(orgId && !orgId.startsWith("sample-") ? orgId : null);
+  const [statusMessage, setStatusMessage] = useState("");
 
   if (!loading && !org) {
     return (
@@ -38,9 +41,21 @@ export default function OrganisationWorkspacePage() {
     <>
       <BackLink href="/dashboard/super-admin/organisations">Back to organisations</BackLink>
       <PageHeader
-        title={org ? org.name : <Skeleton width="14em" height="1.6em" />}
+        title={
+          org ? (
+            <>
+              {org.name}
+              <OrgStatusBadge status={org.status} inTitle />
+            </>
+          ) : (
+            <Skeleton width="14em" height="1.6em" />
+          )
+        }
         subtitle={[admin ? `Admin: ${admin.name || admin.email}` : null, place || null].filter(Boolean).join(" · ") || undefined}
       />
+
+      <SuspendedOrgBanner organisation={org} onDone={setStatusMessage} />
+      {statusMessage ? <Notice tone="green" title={statusMessage} /> : null}
 
       <KpiGrid>
         <Kpi label="Equity managed" loading={loading} value={value(metrics?.equity, true)} hint={hint("total portfolio equity")} />

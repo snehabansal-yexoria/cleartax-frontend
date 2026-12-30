@@ -8,6 +8,7 @@ import {
   getApiOrganizationById,
 } from "@/src/lib/coreUserDirectory";
 import { verifyToken } from "@/src/lib/verifyToken";
+import { accessBlockCodeOf, accessBlockFromError } from "@/src/lib/accessBlock";
 
 export async function GET(req: Request) {
   try {
@@ -61,6 +62,8 @@ export async function GET(req: Request) {
         : null,
     });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     console.error("Fetch organization error:", error);
 
     return NextResponse.json(
@@ -82,6 +85,8 @@ async function readOwnOrganization(
     if (!id) return null;
     return { id, name: typeof me?.org_name === "string" ? me.org_name : "" };
   } catch (error) {
+    // A suspended organisation / disabled account is an answer, not an outage.
+    if (accessBlockCodeOf(error)) throw error;
     // Fall back to the directory lookup rather than failing the page.
     console.error("GET /users/me for organization failed:", error);
     return null;

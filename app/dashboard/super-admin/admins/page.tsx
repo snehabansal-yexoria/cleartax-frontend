@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ChangeAdminDialog } from "../../_console/components/ChangeAdminDialog";
 import { DataTable } from "../../_console/components/DataTable";
 import { ExportMenu } from "../../_console/components/ExportMenu";
 import { PlusIcon } from "../../_console/components/icons";
+import { WithSuspendedTag } from "../../_console/components/OrgStatus";
 import {
   Badge,
   Card,
@@ -47,15 +48,23 @@ export default function SuperAdminAdminsPage() {
 
   const rows = useMemo(() => joinOrganisations(orgs.data, admins.data), [orgs.data, admins.data]);
   const orgByName = useMemo(() => new Map(rows.map((row) => [row.name.trim().toLowerCase(), row])), [rows]);
+  const orgById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const list = useMemo(() => admins.data ?? [], [admins.data]);
-  const orgFor = (admin: InvitedUser) => orgByName.get(admin.organizationName.trim().toLowerCase());
+  // The organisation by id when the API sends it, else by name.
+  const orgFor = useCallback(
+    (admin: InvitedUser) =>
+      (admin.organizationId ? orgById.get(admin.organizationId) : undefined) ?? orgByName.get(admin.organizationName.trim().toLowerCase()),
+    [orgById, orgByName],
+  );
+  // The API's own flag wins; otherwise the organisations list decides.
+  const orgSuspended = (admin: InvitedUser) => admin.organizationIsActive === false || orgFor(admin)?.isActive === false;
   const authPairs = useMemo(
     () =>
       list.flatMap((admin) => {
-        const org = orgByName.get(admin.organizationName.trim().toLowerCase());
+        const org = orgFor(admin);
         return org ? [{ orgId: org.id, userId: admin.id }] : [];
       }),
-    [list, orgByName],
+    [list, orgFor],
   );
   const realAuth = useAuthForUsers(authPairs);
   // Real sign-in details from Cognito + audit log; sample figures only fill gaps.
@@ -119,6 +128,7 @@ export default function SuperAdminAdminsPage() {
                   { header: "Name", value: (a: InvitedUser) => a.name },
                   { header: "Email", value: (a: InvitedUser) => a.email },
                   { header: "Organisation", value: (a: InvitedUser) => a.organizationName },
+                  { header: "Organisation status", value: (a: InvitedUser) => (orgSuspended(a) ? "Suspended" : "Active") },
                   { header: "Admin since", value: (a: InvitedUser) => formatDate(a.createdAt) },
                   { header: "MFA", value: (a: InvitedUser) => (adminAuth(a) ? (adminAuth(a)?.mfa ? "On" : "Off") : "") },
                   { header: "Phone", value: (a: InvitedUser) => adminAuth(a)?.phone || "Not provided" },
@@ -209,11 +219,16 @@ export default function SuperAdminAdminsPage() {
               header: "Organisation",
               cell: (a) => {
                 const org = orgFor(a);
-                if (!org) return a.organizationName || <span className="cpc-muted">Unassigned</span>;
                 return (
-                  <Link className="cpc-person-name" href={`/dashboard/super-admin/organisations/${encodeURIComponent(org.id)}`}>
-                    {org.name}
-                  </Link>
+                  <WithSuspendedTag suspended={orgSuspended(a)}>
+                    {org ? (
+                      <Link className="cpc-person-name" href={`/dashboard/super-admin/organisations/${encodeURIComponent(org.id)}`}>
+                        {org.name}
+                      </Link>
+                    ) : (
+                      a.organizationName || <span className="cpc-muted">Unassigned</span>
+                    )}
+                  </WithSuspendedTag>
                 );
               },
               sortValue: (a) => a.organizationName,

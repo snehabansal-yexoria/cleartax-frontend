@@ -7,6 +7,7 @@ import { ChangeAdminDialog } from "../../_console/components/ChangeAdminDialog";
 import { DataTable } from "../../_console/components/DataTable";
 import { ExportMenu } from "../../_console/components/ExportMenu";
 import { PlusIcon } from "../../_console/components/icons";
+import { OrgStatusBadge } from "../../_console/components/OrgStatus";
 import { workspacePath } from "../../_console/components/Workspace";
 import {
   Card,
@@ -25,11 +26,13 @@ import { formatMoney, formatDate, formatNumber } from "../../_console/lib/format
 import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
 import { sumOrgMetrics, usePlatformMetricsLookup } from "../../_console/lib/metricsData";
 import {
+  ORG_STATUS_LABEL,
   currentAdmin,
   joinOrganisations,
   useAdmins,
   useOrganisations,
   type OrganisationRow,
+  type OrgStatus,
 } from "../../_console/lib/superAdminData";
 
 type Created = "any" | "30d" | "year";
@@ -53,6 +56,7 @@ export default function SuperAdminOrganisationsPage() {
   const admins = useAdmins();
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [state, setState] = useState(ALL);
+  const [status, setStatus] = useState<typeof ALL | OrgStatus>(ALL);
   const [created, setCreated] = useState<Created>("any");
   const [clientBand, setClientBand] = useState<ClientBand>("any");
   const [equityBand, setEquityBand] = useState<EquityBand>("any");
@@ -71,6 +75,7 @@ export default function SuperAdminOrganisationsPage() {
         if (!hay.includes(needle)) return false;
       }
       if (state !== ALL && row.state !== state) return false;
+      if (status !== ALL && row.status !== status) return false;
       if (!inBand(orgMetrics(row.id)?.clients, clientBand)) return false;
       if (!inBand(orgMetrics(row.id)?.equity, equityBand, 1_000_000)) return false;
       if (created !== "any") {
@@ -81,13 +86,14 @@ export default function SuperAdminOrganisationsPage() {
       }
       return true;
     });
-  }, [rows, query, state, created, now, clientBand, equityBand, orgMetrics]);
+  }, [rows, query, state, status, created, now, clientBand, equityBand, orgMetrics]);
 
   const visible = filtered;
   const loading = orgs.isLoading || admins.isLoading;
   const totals = useMemo(() => sumOrgMetrics(visible.map((row) => orgMetrics(row.id))), [visible, orgMetrics]);
   const across = `across ${formatNumber(visible.length)} organisations`;
   const totalHint = across;
+  const suspendedCount = visible.filter((row) => row.status === "suspended").length;
 
   return (
     <>
@@ -103,6 +109,7 @@ export default function SuperAdminOrganisationsPage() {
                 context: [`${visible.length} organisations`],
                 columns: [
                   { header: "Organisation", value: (row: OrganisationRow) => row.name },
+                  { header: "Status", value: (row: OrganisationRow) => ORG_STATUS_LABEL[row.status].label },
                   { header: "Contact email", value: (row: OrganisationRow) => row.email },
                   { header: "Admin", value: (row: OrganisationRow) => currentAdmin(row)?.name ?? "" },
                   { header: "Admin email", value: (row: OrganisationRow) => currentAdmin(row)?.email ?? "" },
@@ -178,6 +185,18 @@ export default function SuperAdminOrganisationsPage() {
           </>
         )}
         <SelectField
+          id="o-status"
+          label="Status"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: ALL, label: "All statuses" },
+            { value: "active", label: "Active" },
+            { value: "onboarding", label: "Onboarding" },
+            { value: "suspended", label: "Suspended" },
+          ]}
+        />
+        <SelectField
           id="o-state"
           label="State"
           value={state}
@@ -204,7 +223,7 @@ export default function SuperAdminOrganisationsPage() {
           rows={visible}
           rowKey={(row) => row.id}
           initialSort={{ id: "name", direction: "asc" }}
-          footer={`${visible.length} organisations`}
+          footer={`${visible.length} organisations${suspendedCount ? ` · ${suspendedCount} suspended` : ""}`}
           empty={<EmptyState title="No organisations match these filters" />}
           columns={[
             {
@@ -212,6 +231,12 @@ export default function SuperAdminOrganisationsPage() {
               header: "Organisation",
               cell: (row) => <Person name={row.name} sub={row.email} href={`/dashboard/super-admin/organisations/${encodeURIComponent(row.id)}`} />,
               sortValue: (row) => row.name,
+            },
+            {
+              id: "status",
+              header: "Status",
+              cell: (row) => <OrgStatusBadge status={row.status} />,
+              sortValue: (row) => ORG_STATUS_LABEL[row.status].label,
             },
             {
               id: "admin",

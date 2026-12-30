@@ -8,6 +8,7 @@ import {
   type CoreTransactionType,
 } from "./coreApi";
 import { TRANSACTION_TYPES } from "./transactionTypes";
+import { accessBlockFromError } from "./accessBlock";
 
 export function getBearerToken(req: Request): string | null {
   const header = req.headers.get("authorization");
@@ -57,6 +58,11 @@ export function renderUpstreamError(
   error: unknown,
   requestBody?: unknown,
 ): NextResponse {
+  // Suspended organisation / disabled account: answer with the exact 403 the
+  // browser signs out on (code + error + message), not the generic envelope.
+  const blocked = accessBlockFromError(error);
+  if (blocked) return blocked;
+
   const requestBodySummary = summarizeBody(requestBody);
 
   if (error instanceof CoreApiError) {

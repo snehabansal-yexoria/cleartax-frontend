@@ -5,6 +5,7 @@ import { inviteUser, type InviteVerifiedToken } from "@/src/lib/invitations";
 import { pool } from "@/src/lib/db";
 import { findDirectoryUserByIdentity } from "@/src/lib/userDirectory";
 import { APP_BASE_URL } from "@/src/lib/appConfig";
+import { enforceAccess } from "@/src/lib/accessStatus";
 
 type BulkInviteRow = {
   email?: string;
@@ -33,6 +34,11 @@ export async function POST(req: Request) {
         { status: 401 },
       );
     }
+
+    // Invites write Cognito and Postgres directly: a suspended organisation's
+    // users and disabled accounts may not send them.
+    const blocked = await enforceAccess(decoded.email, { token });
+    if (blocked) return blocked;
 
     const inviter = await findDirectoryUserByIdentity({
       id: decoded.sub,

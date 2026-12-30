@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyToken } from "@/src/lib/verifyToken";
+import { enforceAccess } from "@/src/lib/accessStatus";
 import { pool } from "@/src/lib/db";
 import {
   findDirectoryUserByIdentity,
@@ -43,6 +44,10 @@ export async function GET(
         { status: 401 },
       );
     }
+
+    // Direct Postgres reads below: a suspended organisation / disabled account gets nothing.
+    const blocked = await enforceAccess(decoded.email, { token });
+    if (blocked) return blocked;
 
     const requester = await findDirectoryUserByIdentity({
       id: decoded.sub,

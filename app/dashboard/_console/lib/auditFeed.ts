@@ -154,6 +154,7 @@ export function toAuditEvent(item: ApiAuditItem, today = new Date()): AuditEvent
     time: `${pad(at.getHours())}:${pad(at.getMinutes())}`,
     kind: auditKind(item.event_type, item.category),
     org: item.org_name || "—",
+    orgId: item.org_id || undefined,
     who: item.actor?.name || "System",
     role: roleLabel(item.actor?.role),
     what: whatLabel(item),

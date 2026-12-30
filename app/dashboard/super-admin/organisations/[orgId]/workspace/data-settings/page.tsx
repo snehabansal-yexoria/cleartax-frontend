@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { DataTable } from "../../../../../_console/components/DataTable";
+import { SuspendedOrgBanner } from "../../../../../_console/components/OrgStatus";
 import { useWorkspaceOrg, workspacePath } from "../../../../../_console/components/Workspace";
 import { BackLink, Badge, Card, EmptyState, Notice, PageHeader, Tabs } from "../../../../../_console/components/ui";
 import { exportRows } from "../../../../../_console/lib/export";
@@ -91,6 +92,8 @@ export default function WorkspaceDataSettingsPage() {
           </button>
         }
       />
+
+      <SuspendedOrgBanner organisation={org} />
 
       <Notice tone="blue" title="View only">
         Only {orgName}&apos;s admin can change these lists. Values marked Locked are used by the app&apos;s logic and can only be changed by the IT team.

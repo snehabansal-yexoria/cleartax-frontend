@@ -22,9 +22,13 @@ export default function InviteAdminPage() {
   const [result, setResult] = useState<{ link: string; password: string; email: string } | null>(null);
 
   const options = useMemo(
-    () => [{ value: "", label: "Choose an organisation" }, ...(orgs.data ?? []).map((org) => ({ value: org.id, label: org.name }))],
+    () => [
+      { value: "", label: "Choose an organisation" },
+      ...(orgs.data ?? []).map((org) => ({ value: org.id, label: org.isActive === false ? `${org.name} (suspended)` : org.name })),
+    ],
     [orgs.data],
   );
+  const target = (orgs.data ?? []).find((org) => org.id === orgId) ?? null;
   const canSubmit = Boolean(orgId) && EMAIL.test(email.trim()) && Boolean(firstName.trim()) && !submitting;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -64,6 +68,11 @@ export default function InviteAdminPage() {
       <Card title="Invite details">
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: "1em" }} noValidate>
           <SelectField id="ia-org" label="Organisation *" value={orgId} onChange={setOrgId} options={options} />
+          {target?.isActive === false ? (
+            <Notice tone="red" title={`${target.name} is suspended`}>
+              You can still send the invite, but the new admin can&apos;t accept it or sign in until you reactivate the organisation.
+            </Notice>
+          ) : null}
           <div className="cpc-form-grid">
             <Field label="First name *" htmlFor="ia-first">
               <input id="ia-first" className="cpc-input" value={firstName} onChange={(e) => setFirstName(e.target.value)} />

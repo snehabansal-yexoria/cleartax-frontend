@@ -65,6 +65,14 @@ import ThemeToggle from "@/app/components/ThemeToggle";
 import MaintenanceBanner from "@/app/components/MaintenanceBanner";
 import { permissionForPath, usePermissions } from "@/src/lib/permissions";
 import { NoAccess } from "./_console/components/NoAccess";
+import { installAccessGuard, startAccessMonitor } from "@/src/lib/accessGuard";
+
+// Suspended organisation / disabled account: any blocked 403 from our APIs
+// signs the user out (src/lib/accessGuard.ts). Installed when this module
+// loads rather than in an effect: child effects run before the parent's, and
+// the client mock interceptor captures window.fetch in one, so it must find
+// the guarded fetch already in place (and restore it, not the native one).
+if (typeof window !== "undefined") installAccessGuard();
 
 interface SessionWithIdToken {
   getIdToken(): {
@@ -875,6 +883,11 @@ export default function DashboardLayout({
     loadSession();
   }, [router]);
 
+  // Signed-in users who make no requests are signed out too once their
+  // organisation is suspended or their account disabled: check on mount,
+  // every minute, and on focus / tab visible.
+  useEffect(() => startAccessMonitor(), []);
+
   function handleLogout() {
     setIsAccountMenuOpen(false);
 
@@ -1348,13 +1361,14 @@ export default function DashboardLayout({
 
             <nav className={`flex flex-col min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${adminLook ? "gap-0.5" : "gap-2"}`}>
               {(() => {
+                const rows: ReactNode[] = [];
                 let currentSection = "";
-                return portalMenuItems.map((item, idx) => {
+                for (const [idx, item] of portalMenuItems.entries()) {
                   const showHeader = item.section && item.section !== currentSection;
                   if (showHeader) {
                     currentSection = item.section || "";
                   }
-                  return (
+                  rows.push(
                     <div key={item.id || idx} className="contents">
                       {showHeader && (
                         <div
@@ -1364,9 +1378,10 @@ export default function DashboardLayout({
                         </div>
                       )}
                       {renderPortalMenuItem(item, false)}
-                    </div>
+                    </div>,
                   );
-                });
+                }
+                return rows;
               })()}
             </nav>
           </div>

@@ -6,6 +6,7 @@ import {
   NOTIFICATION_CATEGORIES,
 } from "@/src/lib/coreApi";
 import { logError } from "@/src/lib/log";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 // GET /api/notifications?limit=&cursor=&category=
 // Proxies the signed-in user's notifications from the core API. The backend
@@ -36,6 +37,8 @@ export async function GET(req: Request) {
     });
     return NextResponse.json(page);
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     if (error instanceof CoreApiError && error.status < 500) {
       return NextResponse.json(
         { error: error.upstreamMessage || "Failed to load notifications" },

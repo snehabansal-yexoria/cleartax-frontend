@@ -3,6 +3,7 @@ import {
   ForgotPasswordCommand,
   InitiateAuthCommand,
   RespondToAuthChallengeCommand,
+  RevokeTokenCommand,
   type AuthenticationResultType,
   type ChallengeNameType,
   type InitiateAuthCommandOutput,
@@ -18,6 +19,13 @@ import {
 } from "amazon-cognito-identity-js";
 import { userPool, cognitoIdp, clientId } from "./cognito";
 import { failureReasonFromCognitoError, reportAuthEvent } from "./authEvents";
+import {
+  AccessBlockedError,
+  checkAccessStatus,
+  isAccessBlockCode,
+  type AccessBlockCode,
+} from "./accessGuard";
+import { logout } from "./logout";
 
 // The login flow is driven directly through the AWS SDK rather than
 // amazon-cognito-identity-js because that library cannot handle the EMAIL_OTP
@@ -52,14 +60,49 @@ function bridgeSession(username: string, r: AuthenticationResultType) {
   user.setSignInUserSession(session);
 }
 
+// Throw away tokens Cognito just issued to a user we are not letting in: clear
+// any local session/cookies, and revoke the refresh token (best effort) so the
+// tokens cannot be refreshed from anywhere.
+function discardTokens(r: AuthenticationResultType) {
+  try {
+    logout();
+  } catch {
+    // nothing stored yet for this user; the revoke below still runs
+  }
+  if (r.RefreshToken) {
+    void cognitoIdp
+      .send(new RevokeTokenCommand({ ClientId: clientId, Token: r.RefreshToken }))
+      .catch(() => undefined);
+  }
+}
+
+// Cognito accepted the credentials; now ask our API whether this user's
+// organisation is suspended or their account disabled. Runs BEFORE the session
+// is bridged into local storage, so a blocked user never holds a session or an
+// idToken cookie. A failed status check (network, 5xx, route not deployed)
+// fails open — every API still refuses a blocked user server-side.
+async function blockedCodeFor(r: AuthenticationResultType): Promise<AccessBlockCode | null> {
+  if (!r.IdToken) return null;
+  const access = await checkAccessStatus(r.IdToken);
+  return isAccessBlockCode(access.status) ? access.status : null;
+}
+
 // Translate an InitiateAuth / RespondToAuthChallenge response into the typed
 // step the UI handles. Challenges can chain (e.g. SELECT_MFA_TYPE -> EMAIL_OTP)
-// so every responder funnels back through here.
-function mapAuthResponse(
+// so every responder funnels back through here — which makes this the single
+// place a completed sign-in (password or MFA) is checked for an access block.
+async function mapAuthResponse(
   res: InitiateAuthCommandOutput | RespondToAuthChallengeCommandOutput,
   username: string,
-): LoginResult {
+): Promise<LoginResult> {
   if (res.AuthenticationResult) {
+    const blocked = await blockedCodeFor(res.AuthenticationResult);
+    if (blocked) {
+      reportAuthEvent({ event_type: "login.failed", email: username, failure_reason: blocked });
+      discardTokens(res.AuthenticationResult);
+      throw new AccessBlockedError(blocked);
+    }
+
     bridgeSession(username, res.AuthenticationResult);
     return {
       type: "SUCCESS",
@@ -114,15 +157,14 @@ export async function login(
       }),
     );
   } catch (error) {
-    reportAuthEvent({
-      event_type: "login.failed",
-      email,
-      failure_reason: failureReasonFromCognitoError(error, "password"),
-    });
+    const reason = failureReasonFromCognitoError(error, "password");
+    reportAuthEvent({ event_type: "login.failed", email, failure_reason: reason });
+    // Cognito's "User is disabled." gets the same message as a disabled account.
+    if (reason === "account_disabled") throw new AccessBlockedError("account_disabled");
     throw error;
   }
 
-  const result = mapAuthResponse(res, email);
+  const result = await mapAuthResponse(res, email);
   if (result.type === "SUCCESS") reportAuthEvent({ event_type: "login.success", email });
   return result;
 }
@@ -144,15 +186,13 @@ async function respondToChallenge(
       }),
     );
   } catch (error) {
-    reportAuthEvent({
-      event_type: "login.failed",
-      email: username,
-      failure_reason: failureReasonFromCognitoError(error, "mfa"),
-    });
+    const reason = failureReasonFromCognitoError(error, "mfa");
+    reportAuthEvent({ event_type: "login.failed", email: username, failure_reason: reason });
+    if (reason === "account_disabled") throw new AccessBlockedError("account_disabled");
     throw error;
   }
 
-  const result = mapAuthResponse(res, username);
+  const result = await mapAuthResponse(res, username);
   if (result.type === "SUCCESS") reportAuthEvent({ event_type: "login.success", email: username });
   return result;
 }
@@ -208,6 +248,17 @@ export async function completeNewPassword(
   );
 
   reportAuthEvent({ event_type: "password.set", email: username });
+
+  // The password is set either way, but a blocked user gets no token back, so
+  // the caller cannot accept the invitation (/api/invitations/accept) for a
+  // suspended organisation; it shows the AccessBlockedError message instead.
+  if (res.AuthenticationResult) {
+    const blocked = await blockedCodeFor(res.AuthenticationResult);
+    if (blocked) {
+      discardTokens(res.AuthenticationResult);
+      throw new AccessBlockedError(blocked);
+    }
+  }
 
   // The existing UX asks the user to log in again afterwards, so we only need
   // the id token (if any) for the best-effort invitation acceptance.

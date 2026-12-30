@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRequestToken } from "@/src/lib/coreApiProxy";
 import { verifyToken } from "@/src/lib/verifyToken";
+import { enforceAccess } from "@/src/lib/accessStatus";
 
 // Server-side proxy for Google Places Autocomplete (New). The Google Maps
 // API key never leaves the server — the browser only ever talks to this route.
@@ -37,6 +38,13 @@ export async function GET(req: Request) {
   if (!claims) {
     return NextResponse.json({ error: "Invalid token" }, { status: 401 });
   }
+  // Not org data, but a billable call made on the org's behalf: a suspended
+  // organisation's users and disabled accounts don't get it either.
+  const blocked = await enforceAccess(
+    typeof claims.email === "string" ? claims.email : null,
+    { token },
+  );
+  if (blocked) return blocked;
 
   const apiKey =
     process.env.GOOGLE_MAPS_API_KEY ?? process.env.GOOGLE_PLACES_API_KEY;

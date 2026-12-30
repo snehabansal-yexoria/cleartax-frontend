@@ -6,6 +6,7 @@ import {
   getCoreApiBearerFromRequest,
 } from "@/src/lib/coreApi";
 import { logError } from "@/src/lib/log";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 /**
  * Proxy a read-only GET to the core API, passing only whitelisted query params
@@ -36,6 +37,8 @@ export async function proxyCoreGet(
     });
     return NextResponse.json(payload);
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     if (error instanceof CoreApiError && error.status < 500) {
       return NextResponse.json(
         { error: error.upstreamMessage || `Failed to load ${label}` },

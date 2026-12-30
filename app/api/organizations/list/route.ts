@@ -4,6 +4,7 @@ import {
   getCoreApiBearerFromRequest,
   listCoreOrganizations,
 } from "../../../../src/lib/coreApi";
+import { accessBlockFromError } from "../../../../src/lib/accessBlock";
 
 export async function GET(req: Request) {
   try {
@@ -26,6 +27,8 @@ export async function GET(req: Request) {
       }),
     });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     console.error(error);
     return NextResponse.json(
       { error: "Failed to fetch organizations" },

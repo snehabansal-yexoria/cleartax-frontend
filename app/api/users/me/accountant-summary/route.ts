@@ -5,6 +5,7 @@ import {
   getCoreApiBearerFromRequest,
 } from "@/src/lib/coreApi";
 import { logError } from "@/src/lib/log";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 export async function GET(req: Request) {
   try {
@@ -14,6 +15,8 @@ export async function GET(req: Request) {
     const summary = await getCoreAccountantSummary(getCoreApiBearerFromRequest(req));
     return NextResponse.json(summary);
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     logError("Accountant summary fetch failed", error, {
       route: "GET /api/users/me/accountant-summary",
     });

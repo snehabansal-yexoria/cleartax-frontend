@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { TimingLegend, actionColumns } from "./ActionTiming";
+import { OrgSuspendedTag } from "./OrgStatus";
 import { DataTable } from "./DataTable";
 import { Badge, BarList, Card, EmptyState, Field, FilterBar, Kpi, KpiGrid, PageHeader, Presets, SearchField, SelectField } from "./ui";
 import { formatNumber } from "../lib/format";
@@ -71,7 +72,16 @@ export function SecurityLogsView({ scope }: { scope: Scope }) {
       cell: (row: SignIn) => (
         <div>
           <div className="cpc-person-name">{row.who}</div>
-          <div className="cpc-person-sub">{isSuper ? row.org : row.role}</div>
+          <div className="cpc-person-sub">
+            {isSuper ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5em", flexWrap: "wrap" }}>
+                {row.org}
+                {row.org !== "—" ? <OrgSuspendedTag orgName={row.org} /> : null}
+              </span>
+            ) : (
+              row.role
+            )}
+          </div>
         </div>
       ),
       sortValue: (row: SignIn) => row.who,

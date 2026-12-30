@@ -11,7 +11,7 @@ import { logError } from "@/src/lib/log";
 const EVENT_TYPES = new Set(["login.success", "login.failed", "password.set"]);
 const REASONS = new Set([
   "wrong_password", "wrong_mfa_code", "invite_expired", "email_not_registered",
-  "account_disabled", "too_many_attempts", "other",
+  "account_disabled", "organisation_suspended", "too_many_attempts", "other",
 ]);
 
 function clientIp(req: Request) {

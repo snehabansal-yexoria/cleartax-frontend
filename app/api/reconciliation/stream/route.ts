@@ -1,4 +1,5 @@
 import { getBearerToken } from "@/src/lib/coreApiProxy";
+import { accessBlockFromUpstreamText } from "@/src/lib/accessBlock";
 
 const CORE_API_BASE =
   process.env.CORE_API_BASE_URL ?? process.env.NEXT_PUBLIC_CORE_API_BASE_URL ?? "";
@@ -39,6 +40,11 @@ export async function GET(req: Request) {
   );
 
   if (!upstream.ok || !upstream.body) {
+    // Suspended organisation / disabled account: pass the block code through.
+    if (upstream.status === 403) {
+      const blocked = accessBlockFromUpstreamText(403, await upstream.text().catch(() => ""));
+      if (blocked) return blocked;
+    }
     return new Response(
       JSON.stringify({ error: `Upstream returned ${upstream.status}` }),
       { status: upstream.status, headers: { "Content-Type": "application/json" } },

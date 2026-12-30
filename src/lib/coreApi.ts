@@ -15,6 +15,62 @@ type CoreApiRequestOptions = {
   headers?: Record<string, string>;
 };
 
+/**
+ * Server-side check that coreApiRequest runs before every core call that
+ * carries a bearer token. It returns the refusal to throw, or null to go
+ * ahead. accessStatus.ts installs it as a temporary bridge: it refuses
+ * suspended or disabled callers until the Go guard (cleartax/internal/access)
+ * is deployed.
+ *
+ * The hook is stored on globalThis rather than imported. Client components
+ * import this module for its types, and a static import would pull the
+ * server-only rule (pg) into their bundles. globalThis is also the one object
+ * that instrumentation.ts and every route bundle share in the server process.
+ */
+export type CoreAccessGate = (request: {
+  method: CoreApiMethod;
+  path: string;
+  token: string;
+}) => Promise<{ code: string; message: string } | null>;
+
+export const CORE_ACCESS_GATE_KEY = Symbol.for("cleartax.coreAccessGate");
+
+/** GET /me/access reports the caller's status, so the gate must never stand in front of it (Go exempts it too). */
+function isAccessStatusRequest(method: CoreApiMethod, path: string): boolean {
+  return method === "GET" && path.split("?")[0] === "/me/access";
+}
+
+async function runCoreAccessGate(
+  method: CoreApiMethod,
+  path: string,
+  token: string,
+): Promise<CoreApiError | null> {
+  if (typeof window !== "undefined" || isAccessStatusRequest(method, path)) return null;
+  const gate = (globalThis as Record<symbol, unknown>)[CORE_ACCESS_GATE_KEY];
+  if (typeof gate !== "function") return null;
+  let refusal: { code: string; message: string } | null;
+  try {
+    refusal = await (gate as CoreAccessGate)({ method, path, token });
+  } catch {
+    // Fail open, as the rest of the Next-side access check does. Core still
+    // enforces the rule itself once its guard is live.
+    return null;
+  }
+  if (!refusal) return null;
+  // Built the same way as Go's 403 {"code","message"}, so every route's catch
+  // (accessBlockFromError, renderUpstreamError) handles it as a core refusal.
+  return new CoreApiError({
+    status: 403,
+    statusText: "Forbidden",
+    code: refusal.code,
+    upstreamMessage: refusal.message,
+    bodyExcerpt: "",
+    method,
+    path,
+    payload: { code: refusal.code, message: refusal.message },
+  });
+}
+
 /** Action-timing headers the browser sends (see _console/lib/api.ts). */
 export const CLIENT_TIMING_HEADERS = ["x-client-time", "x-client-action", "x-client-page"] as const;
 
@@ -502,6 +558,8 @@ export async function coreApiRequest<T = unknown>(
 
   if (token) {
     headers.Authorization = `Bearer ${token}`;
+    const refused = await runCoreAccessGate(method, path, token);
+    if (refused) throw refused;
   }
 
   if (body !== undefined) {

@@ -14,6 +14,8 @@ import {
   listCoreClients,
 } from "@/src/lib/coreApi";
 import { logError } from "@/src/lib/log";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
+import { enforceAccess } from "@/src/lib/accessStatus";
 
 async function getRequester(req: Request) {
   const authHeader = req.headers.get("authorization");
@@ -28,6 +30,10 @@ async function getRequester(req: Request) {
   if (!decoded || !decoded.sub) {
     return { error: "Invalid or expired token", status: 401 } as const;
   }
+
+  // The direct-DB assignment path: refuse suspended orgs / disabled accounts.
+  const blocked = await enforceAccess(decoded.email, { token });
+  if (blocked) return { blocked } as const;
 
   const requester = await findDirectoryUserByIdentity({
     id: decoded.sub,
@@ -71,6 +77,8 @@ export async function GET(req: Request) {
       })),
     });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     logError("Fetch clients failed", error, {
       route: "GET /api/users/me/clients",
     });
@@ -113,6 +121,8 @@ async function assignViaCore(req: Request) {
       assignedCount: result.assignedCount,
     });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     if (error instanceof CoreApiError && error.status === 409) {
       return NextResponse.json(
         {
@@ -146,6 +156,7 @@ export async function POST(req: Request) {
 
   try {
     const requesterResult = await getRequester(req);
+    if ("blocked" in requesterResult) return requesterResult.blocked;
     if ("error" in requesterResult) {
       return NextResponse.json(
         { error: requesterResult.error },

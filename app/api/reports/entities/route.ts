@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { CoreApiError, listReportEntities } from "@/src/lib/coreApi";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 function getBearerToken(req: Request) {
   const header = req.headers.get("authorization");
@@ -28,6 +29,8 @@ export async function GET(req: Request) {
     const data = await listReportEntities(token, reportQuery(req));
     return NextResponse.json(data);
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     const status = error instanceof CoreApiError ? error.status : 502;
     const message = error instanceof Error ? error.message : "Failed to load entity report";
     console.error("GET /api/reports/entities error:", message);

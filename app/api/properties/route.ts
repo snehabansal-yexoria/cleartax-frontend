@@ -13,6 +13,7 @@ import {
   listCoreEntities,
   listCoreProperties,
 } from "@/src/lib/coreApi";
+import { enforceAccess } from "@/src/lib/accessStatus";
 
 function logDebug(message: string) {
   try {
@@ -39,6 +40,11 @@ async function getRequester(req: Request) {
     return { error: "Invalid or expired token", status: 401 } as const;
   }
 
+  // Reads the directory from Postgres directly, and the fan-out below swallows
+  // per-call core errors, so the suspended / disabled check must happen here.
+  const blocked = await enforceAccess(decoded.email, { token });
+  if (blocked) return { blocked } as const;
+
   const requester = await findDirectoryUserByIdentity({
     id: decoded.sub,
     email: decoded.email,
@@ -56,6 +62,7 @@ export async function GET(req: Request) {
   try {
     logDebug("GET /api/properties request received");
     const requesterResult = await getRequester(req);
+    if ("blocked" in requesterResult) return requesterResult.blocked;
     if ("error" in requesterResult) {
       logDebug(`Requester error: ${requesterResult.error}`);
       return NextResponse.json(

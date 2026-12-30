@@ -1,8 +1,9 @@
 "use client";
 
+import { useCallback, useMemo } from "react";
 import type { CoreOrganization } from "@/src/lib/coreApi";
 import { apiGet } from "./api";
-import { SHOW_SAMPLE_DATA, sampleAdmins, sampleOrganisations } from "./sampleData";
+import { SHOW_SAMPLE_DATA, isSampleId, sampleAdmins, sampleOrganisations } from "./sampleData";
 import { useResource } from "./useResource";
 
 /** GET /api/organizations/list (normalised CoreOrganization) */
@@ -18,6 +19,10 @@ export type InvitedUser = {
   organizationName: string;
   invitedByEmail: string;
   createdAt: string | null;
+  /** The user's organisation id, when the API sends it (matched by name otherwise). */
+  organizationId?: string;
+  /** false when the user's organisation is suspended, when the API sends it. */
+  organizationIsActive?: boolean | null;
 };
 
 export type OrgStatus = "active" | "onboarding" | "suspended";
@@ -63,16 +68,73 @@ async function withSamples<T>(load: () => Promise<T[]>, samples: () => T[], key:
 
 async function loadOrganisations() {
   return withSamples(async () => {
+    // include_inactive keeps suspended organisations listed (with their status)
+    // so the super admin can see and reactivate them.
     const data = await apiGet<{ organizations: Organisation[] }>("/api/organizations/list?include_inactive=true");
     return data.organizations ?? [];
   }, sampleOrganisations, (org) => org.name);
 }
 
+type RawRecord = Record<string, unknown>;
+
+const text = (value: unknown) => (value == null ? "" : String(value));
+const optionalBool = (...values: unknown[]) => {
+  for (const value of values) if (typeof value === "boolean") return value;
+  return null;
+};
+const optionalNumber = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+/**
+ * Cross-organisation user rows may carry the organisation's id and whether it
+ * is active (organisation_is_active). Read whichever spelling the API used;
+ * absent values stay undefined so callers fall back to the organisations list.
+ */
+function normaliseInvited(raw: RawRecord): InvitedUser {
+  const orgId = text(raw.organizationId ?? raw.organisation_id ?? raw.organization_id ?? raw.org_id ?? raw.orgId);
+  const orgActive = optionalBool(
+    raw.organizationIsActive,
+    raw.organisationIsActive,
+    raw.organisation_is_active,
+    raw.organization_is_active,
+    raw.org_is_active,
+  );
+  return {
+    ...(raw as unknown as InvitedUser),
+    ...(orgId ? { organizationId: orgId } : {}),
+    ...(orgActive != null ? { organizationIsActive: orgActive } : {}),
+  };
+}
+
 async function loadAdmins() {
   return withSamples(async () => {
-    const data = await apiGet<{ users: InvitedUser[] }>("/api/users/me/invited");
-    return (data.users ?? []).filter((user) => user.role === "admin");
+    const data = await apiGet<{ users: RawRecord[] }>("/api/users/me/invited");
+    return (data.users ?? []).map(normaliseInvited).filter((user) => user.role === "admin");
   }, sampleAdmins, (admin) => admin.email);
+}
+
+/** GET /api/organizations/{id} returns the core API's raw (snake_case) organisation. */
+function normaliseRawOrganisation(raw: RawRecord): Organisation {
+  return {
+    id: text(raw.id ?? raw.org_id),
+    name: text(raw.org_name ?? raw.name),
+    email: text(raw.org_email ?? raw.email),
+    tenantCode: text(raw.tenant_code),
+    contactNumber: text(raw.contact_number),
+    addressLine1: text(raw.address_line1),
+    city: text(raw.city),
+    state: text(raw.state),
+    postalCode: text(raw.postal_code),
+    country: text(raw.country),
+    subscriptionPlan: text(raw.subscription_plan),
+    maxUsersAllowed: optionalNumber(raw.max_users_allowed),
+    isActive: optionalBool(raw.is_active, raw.isActive),
+    createdAt: text(raw.created_at) || null,
+    timeZone: text(raw.time_zone),
+    fyStartMonth: optionalNumber(raw.fy_start_month),
+    storageLimitGb: optionalNumber(raw.storage_limit_gb),
+    trialEndsAt: text(raw.trial_ends_at) || null,
+    logoKey: text(raw.logo_key) || null,
+  };
 }
 
 async function loadMe() {
@@ -92,13 +154,70 @@ export function useCurrentUser() {
 }
 
 /**
+ * One organisation as a joined row. Normally it comes from the shared list;
+ * if the list doesn't have it (e.g. a core API that drops suspended
+ * organisations from the list), it is read on its own via
+ * GET /api/organizations/{id}, which returns it whatever its status, so a
+ * suspended organisation's pages never turn into "not found". The key starts
+ * with "super:orgs" so invalidateResource("super:orgs") refreshes it too.
+ */
+export function useOrganisationRow(orgId: string) {
+  const orgs = useOrganisations();
+  const admins = useAdmins();
+  const rows = useMemo(() => joinOrganisations(orgs.data, admins.data), [orgs.data, admins.data]);
+  const listed = rows.find((row) => row.id === orgId) ?? null;
+  const needsSingle = Boolean(orgId) && !listed && !isSampleId(orgId) && (orgs.data !== undefined || Boolean(orgs.error));
+  const single = useResource(needsSingle ? `super:orgs:one:${orgId}` : null, async () =>
+    normaliseRawOrganisation(await apiGet<RawRecord>(`/api/organizations/${encodeURIComponent(orgId)}`)),
+  );
+  const fallback = useMemo(
+    () => (single.data && single.data.id ? joinOrganisations([single.data], admins.data)[0] ?? null : null),
+    [single.data, admins.data],
+  );
+  const row = listed ?? fallback;
+  const loading = orgs.isLoading || admins.isLoading || (needsSingle && single.isLoading);
+  return { row, rows, loading, error: orgs.error };
+}
+
+/**
+ * Status of any organisation by id (preferred) or name, from the shared
+ * organisations list. Used to label rows of a suspended organisation.
+ */
+export function useOrgStatusLookup() {
+  const orgs = useOrganisations();
+  const maps = useMemo(() => {
+    const byId = new Map<string, Organisation>();
+    const byName = new Map<string, Organisation>();
+    for (const org of orgs.data ?? []) {
+      byId.set(org.id, org);
+      byName.set(normalise(org.name), org);
+    }
+    return { byId, byName };
+  }, [orgs.data]);
+  const find = useCallback(
+    (ref: { id?: string | null; name?: string | null }) =>
+      (ref.id ? maps.byId.get(ref.id) : undefined) ?? (ref.name ? maps.byName.get(normalise(ref.name)) : undefined) ?? null,
+    [maps],
+  );
+  const isSuspended = useCallback(
+    (ref: { id?: string | null; name?: string | null; isActive?: boolean | null }) =>
+      ref.isActive === false || find(ref)?.isActive === false,
+    [find],
+  );
+  return { find, isSuspended };
+}
+
+/**
  * Join organisations with the admins invited into them. The invited-users API
- * returns the organisation by name, so the match is on name.
+ * returns the organisation by name (and by id when it sends one), so the match
+ * is on id when present, else on name.
  * Suspended = the organisation is inactive; onboarding = no admin has signed in yet.
  */
 export function joinOrganisations(orgs: Organisation[] = [], admins: InvitedUser[] = []): OrganisationRow[] {
   return orgs.map((org) => {
-    const orgAdmins = admins.filter((admin) => normalise(admin.organizationName) === normalise(org.name));
+    const orgAdmins = admins.filter((admin) =>
+      admin.organizationId ? admin.organizationId === org.id : normalise(admin.organizationName) === normalise(org.name),
+    );
     const hasActive = orgAdmins.some((admin) => !isPendingStatus(admin.status));
     const status: OrgStatus = org.isActive === false ? "suspended" : hasActive ? "active" : "onboarding";
     return { ...org, admins: orgAdmins, status };

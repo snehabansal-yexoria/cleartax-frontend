@@ -4,6 +4,7 @@ import {
   getCoreApiBearerFromRequest,
   getCoreClient,
 } from "../../../../../../src/lib/coreApi";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 export async function GET(
   req: Request,
@@ -42,6 +43,8 @@ export async function GET(
       },
     });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     console.error("Fetch client detail error:", error);
     const status = error instanceof CoreApiError ? error.status : 500;
     return NextResponse.json(

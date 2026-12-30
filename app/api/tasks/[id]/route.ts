@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { deleteCoreTask, updateCoreTask } from "@/src/lib/coreApi";
 import { pool } from "@/src/lib/db";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
+import { guardRequest } from "@/src/lib/accessStatus";
 
 function getBearerToken(req: Request) {
   const header = req.headers.get("authorization");
@@ -30,6 +32,10 @@ export async function PATCH(req: Request, context: RouteContext) {
   const assigneeId = (requestBody.assigned_to || requestBody.assignedTo) as string | undefined;
 
   if (typeof assigneeId === "string" && assigneeId.trim()) {
+    // This write goes straight to Postgres, so the caller is verified (and
+    // their organisation/account checked) here rather than left to the core API.
+    const guard = await guardRequest(req);
+    if (!guard.ok) return guard.response;
     try {
       await pool.query("UPDATE task SET assigned_to = $1 WHERE id = $2", [
         assigneeId.trim(),
@@ -44,6 +50,8 @@ export async function PATCH(req: Request, context: RouteContext) {
     const task = await updateCoreTask(token, id, requestBody);
     return NextResponse.json(task);
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     const message = error instanceof Error ? error.message : "Failed to update task";
     console.error(`PATCH /api/tasks/${id} error:`, message);
     return NextResponse.json({ error: message }, { status: 502 });
@@ -61,6 +69,8 @@ export async function DELETE(req: Request, context: RouteContext) {
     await deleteCoreTask(token, id);
     return new NextResponse(null, { status: 204 });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     const message = error instanceof Error ? error.message : "Failed to delete task";
     console.error(`DELETE /api/tasks/${id} error:`, message);
     return NextResponse.json({ error: message }, { status: 502 });

@@ -28,7 +28,7 @@ export function ChangeAdminDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  organisation: { id: string; name: string } | null;
+  organisation: { id: string; name: string; isActive?: boolean | null } | null;
   currentAdmin: InvitedUser | null;
   mode?: "change" | "invite";
 }) {
@@ -139,6 +139,11 @@ export function ChangeAdminDialog({
         </>
       ) : (
         <form id="change-admin-form" onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: "1em" }} noValidate>
+          {organisation?.isActive === false ? (
+            <Notice tone="red" title={`${organisation.name} is suspended`}>
+              You can still send the invite, but the new admin can&apos;t accept it or sign in until you reactivate the organisation.
+            </Notice>
+          ) : null}
           {isChange && currentAdmin ? (
             <div className="cpc-card" style={{ padding: "0.85em", background: "#faf9f7" }}>
               <Person name={currentAdmin.name || currentAdmin.email} sub={`Current admin · ${currentAdmin.email}`} />

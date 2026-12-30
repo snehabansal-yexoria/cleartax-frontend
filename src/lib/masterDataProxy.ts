@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { CoreApiError, coreApiRequest, getCoreApiBearerFromRequest } from "@/src/lib/coreApi";
 import { logError } from "@/src/lib/log";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -25,6 +26,8 @@ export async function proxyMasterData(req: Request, method: Method, path: string
     if (data === null || data === undefined || data === "") return new NextResponse(null, { status: 204 });
     return NextResponse.json(data, { status: method === "POST" ? 201 : 200 });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     if (error instanceof CoreApiError && error.status < 500) {
       return NextResponse.json({ error: error.upstreamMessage || "Request failed" }, { status: error.status });
     }

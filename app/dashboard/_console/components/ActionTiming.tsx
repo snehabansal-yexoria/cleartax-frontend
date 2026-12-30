@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { DataTable, type Column } from "./DataTable";
+import { OrgSuspendedTag } from "./OrgStatus";
 import { Badge, Card, Legend } from "./ui";
 import { NO_RESPONSE_AFTER_MS, formatMs, receivedAt, speedOf, totalMs, type ActionLog } from "../lib/securityLogs";
 
@@ -57,7 +58,16 @@ export function actionColumns({ showOrg, compact }: { showOrg: boolean; compact?
       cell: (row) => (
         <div>
           <div className="cpc-person-name">{row.action}</div>
-          <div className="cpc-person-sub">{showOrg ? row.org : row.page}</div>
+          <div className="cpc-person-sub">
+            {showOrg ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5em", flexWrap: "wrap" }}>
+                {row.org}
+                {row.org !== "—" ? <OrgSuspendedTag orgName={row.org} /> : null}
+              </span>
+            ) : (
+              row.page
+            )}
+          </div>
         </div>
       ),
       sortValue: (row) => row.action,

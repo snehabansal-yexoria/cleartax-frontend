@@ -3,6 +3,7 @@ import {
   getCorePropertyLogit,
   updateCorePropertyLogit,
 } from "@/src/lib/coreApi";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 function getBearerToken(req: Request) {
   const header = req.headers.get("authorization");
@@ -25,6 +26,8 @@ export async function GET(req: Request, context: RouteContext) {
     const data = await getCorePropertyLogit(token, id);
     return NextResponse.json(data);
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     const message =
       error instanceof Error ? error.message : "Failed to fetch logit data";
     console.error(`GET /api/properties/${id}/logit error:`, message);
@@ -54,6 +57,8 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
     return NextResponse.json(data);
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     const message =
       error instanceof Error ? error.message : "Failed to update logit data";
     console.error(`PATCH /api/properties/${id}/logit error:`, message);

@@ -3,6 +3,7 @@ import { APP_BASE_URL } from "@/src/lib/appConfig";
 import { coreApiRequest, sendInviteEmail } from "@/src/lib/coreApi";
 import { getRequestToken, renderUpstreamError } from "@/src/lib/coreApiProxy";
 import { reissueTemporaryPassword } from "@/src/lib/cognitoAdmin";
+import { guardRequest } from "@/src/lib/accessStatus";
 
 type Params = { params: Promise<{ orgId: string; userId: string }> };
 
@@ -16,6 +17,10 @@ export async function POST(req: Request, { params }: Params) {
   const { orgId, userId } = await params;
   const token = getRequestToken(req);
   if (!token) return NextResponse.json({ error: "No token" }, { status: 401 });
+  // This route calls Cognito admin APIs directly, so it checks the caller's
+  // organisation/account status itself instead of relying on the core API.
+  const guard = await guardRequest(req);
+  if (!guard.ok) return guard.response;
   const path = `/orgs/${encodeURIComponent(orgId)}/users/${encodeURIComponent(userId)}/resend-invite`;
   let invite: ResendResult;
   try {

@@ -6,6 +6,7 @@ import {
   getCoreApiBearerFromRequest,
 } from "@/src/lib/coreApi";
 import { logError } from "@/src/lib/log";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 // POST /api/audit-logs/export — records a data.exported audit row for the caller.
 export async function POST(req: Request) {
@@ -34,6 +35,8 @@ export async function POST(req: Request) {
     });
     return new NextResponse(null, { status: 204 });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     if (error instanceof CoreApiError && error.status < 500) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }

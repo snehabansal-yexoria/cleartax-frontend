@@ -13,6 +13,14 @@ import {
 } from "../../src/lib/auth";
 import { normalizeRoleName } from "../../src/lib/roleNames";
 import { saveSessionBootstrap } from "../../src/lib/sessionBootstrap";
+import {
+  ACCESS_BLOCK_MESSAGES,
+  accessBlockedCodeOf,
+  blockedCodeFromSearch,
+  extractAccessBlockCode,
+  type AccessBlockCode,
+} from "../../src/lib/accessGuard";
+import { logout } from "../../src/lib/logout";
 import Image from "next/image";
 import logo from "../../public/clear-tax.svg";
 import logoBlue from "../../public/clear-tax-blue.svg";
@@ -126,6 +134,29 @@ export default function LoginComponent({
   const [passwordError, setPasswordError] = useState("");
   const inviteBootstrapAttempted = useRef(false);
 
+  // A blocked sign-in (suspended organisation / disabled account) ends the
+  // flow: drop any half-finished challenge and show why on the sign-in form.
+  // src/lib/auth.ts has already signed the user out and discarded the tokens.
+  const showAccessBlocked = useCallback((code: AccessBlockCode) => {
+    setRequireNewPassword(false);
+    setRequireTotp(false);
+    setRequireEmailOtp(false);
+    setSelectMfaChoice(false);
+    setChallenge(null);
+    setMfaCode("");
+    setError(ACCESS_BLOCK_MESSAGES[code]);
+  }, []);
+
+  // Arriving from a forced sign-out (src/lib/accessGuard.ts) carries
+  // ?blocked=<code>: say why in the usual error banner.
+  useEffect(() => {
+    const code = blockedCodeFromSearch(window.location.search);
+    if (!code) return;
+    const timer = window.setTimeout(() => {
+      setError((current) => current || ACCESS_BLOCK_MESSAGES[code]);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Shared post-authentication path: set cookies, load profile, gate by role,
   // redirect. Returns an error message to display, or null on success (in which
@@ -141,6 +172,16 @@ export default function LoginComponent({
       });
 
       if (!meResponse.ok) {
+        // Backstop for a status check that failed open: the profile API
+        // refuses a blocked user with 403 + code.
+        const blockedCode =
+          meResponse.status === 403
+            ? extractAccessBlockCode(await meResponse.json().catch(() => null))
+            : null;
+        if (blockedCode) {
+          logout();
+          return ACCESS_BLOCK_MESSAGES[blockedCode];
+        }
         return "Unable to load your profile. Contact your administrator.";
       }
 
@@ -267,16 +308,21 @@ export default function LoginComponent({
         return; // On success keep loading true during redirection to avoid flickering
       } catch (error: unknown) {
         await delayAtLeast2s();
-        setError(
-          options.fromInviteLink
-            ? "This invite link could not be opened automatically. Please sign in with the temporary password from your invitation."
-            : getErrorMessage(error, "Login failed"),
-        );
+        const blockedCode = accessBlockedCodeOf(error);
+        if (blockedCode) {
+          showAccessBlocked(blockedCode);
+        } else {
+          setError(
+            options.fromInviteLink
+              ? "This invite link could not be opened automatically. Please sign in with the temporary password from your invitation."
+              : getErrorMessage(error, "Login failed"),
+          );
+        }
       }
 
       setLoading(false);
     },
-    [routeResult, email, password, setEmailError, setPasswordError],
+    [routeResult, email, password, setEmailError, setPasswordError, showAccessBlocked],
   );
 
   useEffect(() => {
@@ -324,7 +370,11 @@ export default function LoginComponent({
       setAlertMessage("Password updated successfully. Please login again.");
       setRequireNewPassword(false);
     } catch (error: unknown) {
-      setError(getErrorMessage(error, "Password update failed"));
+      // Blocked: the password is saved but the invitation is NOT accepted
+      // (auth.ts returns no token), and the user sees why.
+      const blockedCode = accessBlockedCodeOf(error);
+      if (blockedCode) showAccessBlocked(blockedCode);
+      else setError(getErrorMessage(error, "Password update failed"));
     }
 
     setLoading(false);
@@ -366,7 +416,9 @@ export default function LoginComponent({
       const result = await respondTotp(challenge.session, challenge.username, code);
       applyChallengeOutcome(await routeResult(result));
     } catch (error: unknown) {
-      setError(getErrorMessage(error, "Invalid code. Please try again."));
+      const blockedCode = accessBlockedCodeOf(error);
+      if (blockedCode) showAccessBlocked(blockedCode);
+      else setError(getErrorMessage(error, "Invalid code. Please try again."));
       setLoading(false);
     }
   };
@@ -396,7 +448,9 @@ export default function LoginComponent({
       );
       applyChallengeOutcome(await routeResult(result));
     } catch (error: unknown) {
-      setError(getErrorMessage(error, "Invalid code. Please try again."));
+      const blockedCode = accessBlockedCodeOf(error);
+      if (blockedCode) showAccessBlocked(blockedCode);
+      else setError(getErrorMessage(error, "Invalid code. Please try again."));
       setLoading(false);
     }
   };
@@ -411,9 +465,14 @@ export default function LoginComponent({
       const result = await selectMfa(challenge.session, challenge.username, answer);
       applyChallengeOutcome(await routeResult(result));
     } catch (error: unknown) {
-      setError(
-        getErrorMessage(error, "Could not start verification. Please try again."),
-      );
+      const blockedCode = accessBlockedCodeOf(error);
+      if (blockedCode) {
+        showAccessBlocked(blockedCode);
+      } else {
+        setError(
+          getErrorMessage(error, "Could not start verification. Please try again."),
+        );
+      }
       setLoading(false);
     }
   };

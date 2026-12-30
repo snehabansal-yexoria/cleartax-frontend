@@ -8,6 +8,8 @@ import {
 import { verifyToken } from "@/src/lib/verifyToken";
 import { pool } from "@/src/lib/db";
 import { findCognitoUsername } from "@/src/lib/cognitoAdmin";
+import { accessBlockCodeFromBody, accessBlockedResponse } from "@/src/lib/accessBlock";
+import { enforceAccess } from "@/src/lib/accessStatus";
 import {
   CognitoIdentityProviderClient,
   AdminUpdateUserAttributesCommand,
@@ -45,6 +47,15 @@ export async function GET(req: Request) {
 
     const token = authHeader.split(" ")[1] || "";
 
+    // Every dashboard page loads this, so it doubles as the "is this user's
+    // organisation suspended / account disabled?" check. It runs alongside the
+    // upstream call rather than before it, to keep the page load as fast as it
+    // was; the email comes only from a verified token.
+    const accessCheck = (async () => {
+      const verified = token ? ((await verifyToken(token)) as VerifiedTokenLike | null) : null;
+      return verified?.email ? enforceAccess(verified.email, { token }) : null;
+    })().catch(() => null);
+
     const upstream = await fetch(`${getBackendUrl()}/users/me`, {
       headers: {
         Authorization: authHeader,
@@ -56,7 +67,12 @@ export async function GET(req: Request) {
     const body = await upstream.text();
     const data = body ? JSON.parse(body) : null;
 
+    const blocked = await accessCheck;
+    if (blocked) return blocked;
+
     if (!upstream.ok) {
+      const blockCode = accessBlockCodeFromBody(upstream.status, data);
+      if (blockCode) return accessBlockedResponse(blockCode);
       return NextResponse.json(data ?? { error: upstream.statusText }, {
         status: upstream.status,
       });
@@ -153,6 +169,11 @@ export async function PATCH(req: Request) {
       );
     }
 
+    // Writes go to Cognito and Postgres directly: refuse a suspended
+    // organisation's users and disabled accounts before touching either.
+    const blocked = await enforceAccess(decoded.email, { token });
+    if (blocked) return blocked;
+
     // 1. Fetch current user from Go backend to get the exact database user ID
     const meRes = await fetch(`${getBackendUrl()}/users/me`, {
       headers: {
@@ -185,11 +206,11 @@ export async function PATCH(req: Request) {
     const body = await req.json().catch(() => ({}));
     const { phoneNumber, fullName } = body;
 
-    let responseData: any = null;
+    let responseData: Record<string, string | undefined> | null = null;
 
     // Cognito phone number update if phoneNumber is specified
     if (phoneNumber !== undefined) {
-      let sanitizedPhone = String(phoneNumber).trim().replace(/[^\d+]/g, "");
+      const sanitizedPhone = String(phoneNumber).trim().replace(/[^\d+]/g, "");
 
       if (sanitizedPhone) {
         if (!sanitizedPhone.startsWith("+")) {
@@ -212,10 +233,14 @@ export async function PATCH(req: Request) {
               ],
             })
           );
-        } catch (cognitoErr: any) {
+        } catch (cognitoErr: unknown) {
           console.error("Cognito phone number update error:", cognitoErr);
           return NextResponse.json(
-            { error: cognitoErr.message || "Failed to update phone number in Cognito." },
+            {
+              error:
+                (cognitoErr instanceof Error && cognitoErr.message) ||
+                "Failed to update phone number in Cognito.",
+            },
             { status: 400 }
           );
         }
@@ -246,6 +271,8 @@ export async function PATCH(req: Request) {
       responseData = responseText ? JSON.parse(responseText) : null;
 
       if (!res.ok) {
+        const blockCode = accessBlockCodeFromBody(res.status, responseData);
+        if (blockCode) return accessBlockedResponse(blockCode);
         return NextResponse.json(
           responseData ?? { error: res.statusText },
           { status: res.status },
@@ -269,7 +296,7 @@ export async function PATCH(req: Request) {
 
     // Sync the updated phone_number with local Postgres database
     if (phoneNumber !== undefined) {
-      let sanitizedPhone = String(phoneNumber).trim().replace(/[^\d+]/g, "");
+      const sanitizedPhone = String(phoneNumber).trim().replace(/[^\d+]/g, "");
       await pool
         .query(
           `UPDATE users

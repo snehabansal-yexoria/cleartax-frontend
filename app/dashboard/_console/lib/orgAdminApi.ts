@@ -20,6 +20,9 @@ export type OrgUser = {
   clients_count: number | null;
   assigned_accountant_name: string | null;
   reports_to: string | null;
+  /** The owning organisation; false when it is suspended. Absent on older core APIs. */
+  organisation_id?: string;
+  organisation_is_active?: boolean;
 };
 
 export type UserAuthInfo = {
@@ -42,6 +45,8 @@ export type AdminChangeRecord = {
   changed_by: string | null;
   changed_by_name: string | null;
   created_at: string;
+  /** false when the organisation is suspended. Absent on older core APIs. */
+  organisation_is_active?: boolean;
 };
 
 const enc = encodeURIComponent;

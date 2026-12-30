@@ -11,6 +11,8 @@ import {
   isCoreClientAssignmentEnabled,
   transferCoreClient,
 } from "@/src/lib/coreApi";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
+import { enforceAccess } from "@/src/lib/accessStatus";
 
 // Backend path: the core API does the transfer and writes the
 // accountant.reassigned audit row, which notifies the client and the new
@@ -42,6 +44,8 @@ async function transferViaCore(req: Request) {
     );
     return NextResponse.json({ success: true });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     if (error instanceof CoreApiError && error.status < 500) {
       return NextResponse.json(
         { error: error.upstreamMessage || "Failed to transfer client" },
@@ -77,6 +81,10 @@ export async function POST(req: Request) {
         { status: 401 },
       );
     }
+
+    // Direct Postgres write below: refuse suspended orgs / disabled accounts.
+    const blocked = await enforceAccess(decoded.email, { token });
+    if (blocked) return blocked;
 
     const requester = await findDirectoryUserByIdentity({
       id: decoded.sub,

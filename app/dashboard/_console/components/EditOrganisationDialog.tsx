@@ -164,8 +164,30 @@ export function EditOrganisationDialog({ open, onClose, organisation }: { open: 
   );
 }
 
-/** Suspend (is_active=false) or reactivate an organisation. */
+/**
+ * Suspend (is_active=false) or reactivate an organisation via
+ * PATCH /api/organizations/{id} → core PATCH /organisations/{id}. Nothing else
+ * changes and no data is deleted. Throws if the core API answers with the
+ * organisation still in the old state, so a silent no-op never looks like a
+ * success.
+ */
 export async function setOrganisationActive(orgId: string, active: boolean, reason?: string) {
-  await updateOrganisation(orgId, { is_active: active, reason }, active ? "Reactivate organisation" : "Suspend organisation");
+  const trimmed = reason?.trim();
+  const saved = await updateOrganisation(
+    orgId,
+    { is_active: active, ...(trimmed ? { reason: trimmed } : {}) },
+    active ? "Reactivate organisation" : "Suspend organisation",
+  );
+  // Refresh the list, any single-organisation read, its members and the admins list.
   invalidateResource("super:orgs");
+  invalidateResource(`org-users:${orgId}`);
+  invalidateResource("super:admins");
+  const savedActive = saved && typeof saved === "object" ? (saved as Record<string, unknown>).is_active : undefined;
+  if (typeof savedActive === "boolean" && savedActive !== active) {
+    throw new Error(
+      active
+        ? "The server didn't reactivate the organisation. Try again, or contact support if it keeps happening."
+        : "The server didn't suspend the organisation. Try again, or contact support if it keeps happening.",
+    );
+  }
 }

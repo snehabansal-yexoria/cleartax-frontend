@@ -5,6 +5,7 @@ import {
   markCoreNotificationsRead,
 } from "@/src/lib/coreApi";
 import { logError } from "@/src/lib/log";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 const MAX_IDS = 200;
 
@@ -45,6 +46,8 @@ export async function POST(req: Request) {
     const result = await markCoreNotificationsRead(token, payload);
     return NextResponse.json(result);
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     if (error instanceof CoreApiError && error.status < 500) {
       return NextResponse.json(
         { error: error.upstreamMessage || "Failed to mark notifications read" },

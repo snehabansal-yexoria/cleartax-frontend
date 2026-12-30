@@ -3,15 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { requestPasswordReset } from "@/src/lib/auth";
 import { Dialog } from "../../../../../_console/components/Dialog";
+import { SuspendedOrgBanner, SuspendedTag } from "../../../../../_console/components/OrgStatus";
 import { useWorkspaceOrg, workspacePath } from "../../../../../_console/components/Workspace";
 import { BackLink } from "../../../../../_console/components/ui";
 import {
+  Badge,
   Card,
   EmptyState,
   Field,
   FilterBar,
   Kpi,
   KpiGrid,
+  Notice,
   PageHeader,
   Person,
   SearchField,
@@ -33,9 +36,15 @@ import {
 import { isSampleId } from "../../../../../_console/lib/sampleData";
 import { isPendingStatus } from "../../../../../_console/lib/superAdminData";
 import { invalidateResource } from "../../../../../_console/lib/useResource";
-import { sampleUsers, type WsRole, type WsUser } from "../../../../../_console/lib/workspaceData";
+import { sampleUsers, type WsAccount, type WsRole, type WsUser } from "../../../../../_console/lib/workspaceData";
 
 const ROLE_OPTIONS: WsRole[] = ["Admin", "Relationship manager", "Accountant", "Client"];
+const ACCOUNT_TONE: Record<WsAccount, "green" | "amber" | "gray"> = { Active: "green", Invited: "amber", Disabled: "gray" };
+const ACCOUNT_HINT: Record<WsAccount, string> = {
+  Active: "Can sign in",
+  Invited: "Hasn't accepted the invite yet",
+  Disabled: "Disabled: can't sign in. Nothing is deleted; reactivate any time.",
+};
 const REASONS = ["Left the firm", "On leave", "Security concern", "Other"];
 
 type DialogState =
@@ -75,6 +84,9 @@ export default function WorkspaceUsersPage() {
   }
 
   const realUsers = useOrgUsers(org && !isSampleId(org.id) ? org.id : null);
+  // Suspended per the organisations list, or per the members API's own flag.
+  const suspended = org?.isActive === false || (realUsers.data ?? []).some((user) => user.organisation_is_active === false);
+  const bannerOrg = org ? { id: org.id, name: org.name, isActive: suspended ? false : org.isActive } : null;
 
   // Real members of this organisation (GET /api/orgs/{orgId}/users), then sample
   // people while SHOW_SAMPLE_DATA is on. Falls back to the invited-admin list
@@ -245,6 +257,8 @@ export default function WorkspaceUsersPage() {
         { header: "Name", value: (user: WsUser) => user.name },
         { header: "Email", value: (user: WsUser) => user.email },
         { header: "Role", value: (user: WsUser) => user.role },
+        { header: "Account", value: (user: WsUser) => user.account },
+        { header: "Organisation", value: () => (suspended ? "Suspended" : "Active") },
         { header: "Last sign-in", value: (user: WsUser) => user.lastSignIn },
         { header: "Created", value: (user: WsUser) => user.created },
       ],
@@ -271,6 +285,8 @@ export default function WorkspaceUsersPage() {
           </>
         }
       />
+
+      <SuspendedOrgBanner organisation={bannerOrg} onDone={say} />
 
       <KpiGrid>
         <Kpi label="Admins" loading={loading} value={count("Admin").length} hint={count("Admin")[0]?.name ?? "none yet"} />
@@ -312,7 +328,28 @@ export default function WorkspaceUsersPage() {
               ),
               sortValue: (user) => user.role,
             },
-            { id: "account", header: "Account", cell: (user) => <span className="cpc-small">{user.account}</span>, sortValue: (user) => user.account },
+            {
+              id: "account",
+              header: "Account",
+              cell: (user) =>
+                suspended ? (
+                  // The organisation is suspended: nobody in it can sign in,
+                  // whatever their own account says.
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5em", flexWrap: "wrap" }}>
+                    <SuspendedTag title={`${org?.name ?? "This organisation"} is suspended, so ${firstName(user)} can't sign in or use the app.`} />
+                    <span className="cpc-small cpc-muted" title={ACCOUNT_HINT[user.account]}>
+                      {user.account}
+                    </span>
+                  </span>
+                ) : (
+                  <span title={ACCOUNT_HINT[user.account]} style={{ display: "inline-flex" }}>
+                    <Badge tone={ACCOUNT_TONE[user.account]} dot>
+                      {user.account}
+                    </Badge>
+                  </span>
+                ),
+              sortValue: (user) => user.account,
+            },
             { id: "last", header: "Last sign-in", cell: (user) => <span className="cpc-small">{user.lastSignIn}</span> },
             { id: "created", header: "Created", cell: (user) => <span className="cpc-small cpc-muted">{user.created}</span> },
             {
@@ -362,6 +399,11 @@ export default function WorkspaceUsersPage() {
           </>
         }
       >
+        {suspended ? (
+          <Notice tone="red" title={`${org?.name ?? "This organisation"} is suspended`}>
+            You can still send the invite, but they can&apos;t accept it or sign in until you reactivate the organisation.
+          </Notice>
+        ) : null}
         <div className="cpc-form-grid">
           <Field label="First name" htmlFor="cu-f">
             <input id="cu-f" className="cpc-input" value={form.first} onChange={(event) => setForm({ ...form, first: event.target.value })} />
@@ -519,7 +561,7 @@ export default function WorkspaceUsersPage() {
           </div>
         </Field>
         <p className="cpc-small cpc-muted">
-          {visible.length} people · name, email, role, last sign-in, created
+          {visible.length} people · name, email, role, account, organisation status, last sign-in, created
         </p>
       </Dialog>
 

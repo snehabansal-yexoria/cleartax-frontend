@@ -3,6 +3,7 @@ import { getCoreApiBearerFromRequest, sendInviteEmail } from "@/src/lib/coreApi"
 import { verifyToken } from "@/src/lib/verifyToken";
 import { inviteUser, type InviteVerifiedToken } from "@/src/lib/invitations";
 import { APP_BASE_URL } from "@/src/lib/appConfig";
+import { enforceAccess } from "@/src/lib/accessStatus";
 
 export async function POST(req: Request) {
   try {
@@ -21,6 +22,11 @@ export async function POST(req: Request) {
         { status: 401 },
       );
     }
+
+    // Invites write Cognito and Postgres directly: a suspended organisation's
+    // users and disabled accounts may not send them.
+    const blocked = await enforceAccess(decoded.email, { token });
+    if (blocked) return blocked;
 
     const apiToken = getCoreApiBearerFromRequest(req, "");
     const body = await req.json();

@@ -5,6 +5,12 @@ import { useRouter } from "next/navigation";
 import { CognitoUser } from "amazon-cognito-identity-js";
 import { userPool } from "../../../src/lib/cognito";
 import { reportAuthEvent } from "../../../src/lib/authEvents";
+import {
+  ACCESS_BLOCK_MESSAGES,
+  checkAccessStatus,
+  isAccessBlockCode,
+} from "../../../src/lib/accessGuard";
+import { logout } from "../../../src/lib/logout";
 
 export default function SetPasswordClient({ email }: { email: string }) {
   const router = useRouter();
@@ -44,6 +50,16 @@ export default function SetPasswordClient({ email }: { email: string }) {
                 : "";
 
             if (idToken) {
+              // Suspended organisation / disabled account: the password is
+              // saved, but the session is dropped and the invitation is NOT
+              // accepted. A failed check fails open (the APIs still refuse).
+              const access = await checkAccessStatus(idToken);
+              if (isAccessBlockCode(access.status)) {
+                logout();
+                alert(ACCESS_BLOCK_MESSAGES[access.status]);
+                return;
+              }
+
               await fetch("/api/invitations/accept", {
                 method: "POST",
                 headers: {

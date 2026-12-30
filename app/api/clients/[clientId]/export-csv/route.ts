@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getBearerToken } from "@/src/lib/coreApiProxy";
+import { accessBlockFromUpstreamText } from "@/src/lib/accessBlock";
+import { enforceAccessBridge } from "@/src/lib/accessStatus";
 
 type RouteContext = { params: Promise<{ clientId: string }> };
 
@@ -15,6 +17,10 @@ export async function GET(req: Request, context: RouteContext) {
   if (!token) {
     return NextResponse.json({ error: "No token" }, { status: 401 });
   }
+
+  // Plain fetch skips coreApiRequest's gate, so run the bridge check here.
+  const refused = await enforceAccessBridge(token);
+  if (refused) return refused;
 
   const { clientId } = await context.params;
 
@@ -34,6 +40,8 @@ export async function GET(req: Request, context: RouteContext) {
         upstream.status,
         text.slice(0, 500),
       );
+      const blocked = accessBlockFromUpstreamText(upstream.status, text);
+      if (blocked) return blocked;
       return new NextResponse(text, {
         status: upstream.status,
         headers: { "Content-Type": "application/json" },

@@ -7,6 +7,7 @@ import { ChangeAdminDialog } from "../_console/components/ChangeAdminDialog";
 import { DataTable } from "../_console/components/DataTable";
 import { ExportMenu } from "../_console/components/ExportMenu";
 import { PlusIcon, UserPlusIcon } from "../_console/components/icons";
+import { OrgStatusBadge, WithSuspendedTag } from "../_console/components/OrgStatus";
 import {
   ApiPending,
   BarList,
@@ -27,6 +28,7 @@ import { lastTwelveMonths } from "../_console/lib/sampleData";
 import { sumOrgMetrics, usePlatformMetricsLookup } from "../_console/lib/metricsData";
 import { useActionTiming } from "../_console/lib/securityLogsData";
 import {
+  ORG_STATUS_LABEL,
   adminChanges,
   currentAdmin,
   getPeriod,
@@ -71,6 +73,7 @@ export default function SuperAdminDashboardPage() {
   );
 
   const inviteTarget = rows.find((row) => row.id === inviteOrgId) ?? null;
+  const suspendedIds = useMemo(() => new Set(rows.filter((row) => row.status === "suspended").map((row) => row.id)), [rows]);
   const totals = useMemo(() => sumOrgMetrics(visible.map((row) => orgMetrics(row.id))), [visible, orgMetrics]);
   const months = useMemo(() => lastTwelveMonths(), []);
   const pending = (value: number | null | undefined, money = false) =>
@@ -108,6 +111,7 @@ export default function SuperAdminDashboardPage() {
                 context: [`Period: ${period.label}`],
                 columns: [
                   { header: "Organisation", value: (row: OrganisationRow) => row.name },
+                  { header: "Status", value: (row: OrganisationRow) => ORG_STATUS_LABEL[row.status].label },
                   { header: "Contact email", value: (row: OrganisationRow) => row.email },
                   { header: "Admin", value: (row: OrganisationRow) => currentAdmin(row)?.name ?? "" },
                   { header: "Admin email", value: (row: OrganisationRow) => currentAdmin(row)?.email ?? "" },
@@ -156,7 +160,7 @@ export default function SuperAdminDashboardPage() {
           href="/dashboard/super-admin/organisations"
           loading={loading}
           value={formatNumber(rows.length)}
-          hint="on ClearPortfolio"
+          hint={suspendedIds.size ? `on ClearPortfolio · ${formatNumber(suspendedIds.size)} suspended` : "on ClearPortfolio"}
         />
         <Kpi
           label="Admins"
@@ -242,6 +246,7 @@ export default function SuperAdminDashboardPage() {
                 filename: "organisations-at-a-glance",
                 columns: [
                   { header: "Organisation", value: (row: OrganisationRow) => row.name },
+                  { header: "Status", value: (row: OrganisationRow) => ORG_STATUS_LABEL[row.status].label },
                   { header: "Admin", value: (row: OrganisationRow) => currentAdmin(row)?.name ?? "" },
                   { header: "Accountants", value: (row: OrganisationRow) => orgMetrics(row.id)?.accountants },
                   { header: "RMs", value: (row: OrganisationRow) => orgMetrics(row.id)?.rms },
@@ -272,6 +277,12 @@ export default function SuperAdminDashboardPage() {
               header: "Organisation",
               cell: (row) => <Person name={row.name} href={`/dashboard/super-admin/organisations/${encodeURIComponent(row.id)}`} />,
               sortValue: (row) => row.name,
+            },
+            {
+              id: "status",
+              header: "Status",
+              cell: (row) => <OrgStatusBadge status={row.status} />,
+              sortValue: (row) => ORG_STATUS_LABEL[row.status].label,
             },
             {
               id: "admin",
@@ -317,7 +328,11 @@ export default function SuperAdminDashboardPage() {
             {
               id: "org",
               header: "Organisation",
-              cell: (change) => <Person name={change.orgName} href={`/dashboard/super-admin/organisations/${encodeURIComponent(change.orgId)}`} />,
+              cell: (change) => (
+                <WithSuspendedTag suspended={suspendedIds.has(change.orgId)}>
+                  <Person name={change.orgName} href={`/dashboard/super-admin/organisations/${encodeURIComponent(change.orgId)}`} />
+                </WithSuspendedTag>
+              ),
               sortValue: (change) => change.orgName,
             },
             {
@@ -356,7 +371,10 @@ export default function SuperAdminDashboardPage() {
                 label="Organisation"
                 value={inviteOrgId}
                 onChange={setInviteOrgId}
-                options={[{ value: "", label: "Choose an organisation" }, ...rows.map((row) => ({ value: row.id, label: row.name }))]}
+                options={[
+                  { value: "", label: "Choose an organisation" },
+                  ...rows.map((row) => ({ value: row.id, label: row.status === "suspended" ? `${row.name} (suspended)` : row.name })),
+                ]}
               />
             </div>
             <div className="cpc-dialog-foot">

@@ -11,6 +11,9 @@ export type FailureReason =
   | "invite_expired"
   | "email_not_registered"
   | "account_disabled"
+  // Our own check (src/lib/accessGuard.ts), not Cognito: the credentials were
+  // right but every organisation the user belongs to is suspended.
+  | "organisation_suspended"
   | "too_many_attempts"
   | "other";
 

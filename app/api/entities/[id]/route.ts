@@ -8,6 +8,7 @@ import {
 } from "@/src/lib/coreApi";
 import { getBearerToken, renderUpstreamError } from "@/src/lib/coreApiProxy";
 import { pool } from "@/src/lib/db";
+import { guardRequest } from "@/src/lib/accessStatus";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -57,10 +58,14 @@ export async function GET(req: Request, context: RouteContext) {
   try {
     // Core API and Postgres in parallel: they are independent, and this route
     // gates the entity page's header.
-    const [entity, regionalManager] = await Promise.all([
+    // The regional manager comes from Postgres directly, so the caller is
+    // verified and checked (suspended organisation / disabled account) too.
+    const [guard, entity, regionalManager] = await Promise.all([
+      guardRequest(req),
       getCoreEntity(token, id),
       loadRegionalManager(id),
     ]);
+    if (!guard.ok) return guard.response;
     return NextResponse.json(withRegionalManager(entity, regionalManager));
   } catch (error) {
     return renderUpstreamError(`GET /api/entities/${id}`, error);
@@ -87,8 +92,11 @@ export async function PATCH(req: Request, context: RouteContext) {
     const { assignedRegionalManagerId, ...coreBody } = record;
 
     // Save assigned regional manager to the database if passed. This write
-    // bypasses the core API, so it must enforce the disabled gate itself.
+    // bypasses the core API, so it must enforce the disabled gate itself —
+    // and verify the caller and their organisation/account status first.
     if ("assignedRegionalManagerId" in record) {
+      const guard = await guardRequest(req);
+      if (!guard.ok) return guard.response;
       const enabledRes = await pool.query<{ enabled: boolean | null }>(
         `SELECT enabled FROM entity WHERE id = $1::uuid AND is_deleted = false`,
         [id],

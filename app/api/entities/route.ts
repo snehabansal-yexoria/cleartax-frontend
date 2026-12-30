@@ -4,6 +4,7 @@ import {
   listCoreEntities,
   listCoreProperties,
 } from "@/src/lib/coreApi";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 function getBearerToken(req: Request) {
   const header = req.headers.get("authorization");
@@ -46,6 +47,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ items: enrichedEntities });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     const message = error instanceof Error ? error.message : "Failed to list entities";
     console.error("GET /api/entities error:", message);
     return NextResponse.json({ error: message }, { status: 502 });
@@ -69,6 +72,8 @@ export async function POST(req: Request) {
     const entity = await createCoreEntity(token, body as Record<string, unknown>);
     return NextResponse.json(entity, { status: 201 });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     const message = error instanceof Error ? error.message : "Failed to create entity";
     console.error("POST /api/entities error:", message);
     return NextResponse.json({ error: message }, { status: 502 });

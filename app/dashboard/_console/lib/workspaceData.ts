@@ -232,6 +232,8 @@ export type AuditEvent = {
   time: string;
   kind: AuditKind;
   org: string;
+  /** Real events: the organisation's id, to label suspended organisations. */
+  orgId?: string;
   who: string;
   role: string;
   what: string;

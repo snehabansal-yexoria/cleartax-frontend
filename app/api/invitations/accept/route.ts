@@ -9,6 +9,11 @@ import {
 import { getRequestToken } from "../../../../src/lib/coreApiProxy";
 import { pool } from "../../../../src/lib/db";
 import { APP_BASE_URL } from "../../../../src/lib/appConfig";
+import {
+  enforceAccess,
+  getInvitationAccessStatus,
+} from "../../../../src/lib/accessStatus";
+import { accessBlockedResponse } from "../../../../src/lib/accessBlock";
 
 type VerifiedToken = {
   sub?: string;
@@ -42,6 +47,17 @@ export async function POST(req: Request) {
         { error: "Invalid or expired token" },
         { status: 401 },
       );
+    }
+
+    // Refuse BEFORE anything is written: a disabled account must not get
+    // users.is_active flipped back on below, and an invitation into a
+    // suspended organisation must stay pending (it can be accepted once the
+    // super admin reactivates the organisation).
+    const blocked = await enforceAccess(decoded.email, { token });
+    if (blocked) return blocked;
+    const invitationAccess = await getInvitationAccessStatus(decoded.email);
+    if (invitationAccess.status !== "ok") {
+      return accessBlockedResponse(invitationAccess.status);
     }
 
     const users = await listCoreUsers(apiToken).catch(() => []);

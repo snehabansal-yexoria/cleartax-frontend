@@ -8,6 +8,8 @@ import {
   updateCoreUser,
 } from "@/src/lib/coreApi";
 import { verifyToken } from "@/src/lib/verifyToken";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
+import { enforceAccess } from "@/src/lib/accessStatus";
 
 type ProvisionBody = {
   accessToken?: string;
@@ -47,6 +49,12 @@ export async function POST(req: Request) {
         { status: 401 },
       );
     }
+
+    // Provisioning re-activates an existing user (is_active: true below), so
+    // a disabled account or a suspended organisation's user must be refused
+    // first — otherwise this route would undo the admin's decision.
+    const blocked = await enforceAccess(decoded.email, { token: idToken });
+    if (blocked) return blocked;
 
     const body = (await req.json().catch(() => ({}))) as ProvisionBody;
     const accessToken =
@@ -173,6 +181,8 @@ export async function POST(req: Request) {
       throw error;
     }
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     console.error("User provisioning error:", error);
     return NextResponse.json(
       {

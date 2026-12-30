@@ -7,6 +7,7 @@ import {
   findApiDirectoryUserByIdentity,
   listApiDirectoryUsers,
 } from "../../../../../src/lib/coreUserDirectory";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 export async function GET(req: Request) {
   try {
@@ -70,6 +71,8 @@ export async function GET(req: Request) {
           : null,
     });
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     console.error("Fetch client context error:", error);
     return NextResponse.json(
       { error: "Failed to fetch client context" },

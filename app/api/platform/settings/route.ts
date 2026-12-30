@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { CoreApiError, coreApiRequest, getCoreApiBearerFromRequest } from "@/src/lib/coreApi";
 import { logError } from "@/src/lib/log";
 import { proxyCoreGet } from "@/src/lib/metricsProxy";
+import { accessBlockFromError } from "@/src/lib/accessBlock";
 
 // GET /api/platform/settings — super_admin only (enforced by the core API).
 export async function GET(req: Request) {
@@ -25,6 +26,8 @@ export async function PUT(req: Request) {
   try {
     return NextResponse.json(await coreApiRequest("/platform/settings", { method: "PUT", token, body, timeoutMs: 20000 }));
   } catch (error) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     if (error instanceof CoreApiError && error.status < 500) {
       return NextResponse.json({ error: error.upstreamMessage || "Request failed" }, { status: error.status });
     }

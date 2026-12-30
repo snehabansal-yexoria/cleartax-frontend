@@ -4,6 +4,7 @@ import {
   createCoreOrganization,
   getCoreApiBearerFromRequest,
 } from "../../../../src/lib/coreApi";
+import { accessBlockFromError } from "../../../../src/lib/accessBlock";
 
 // Optional 0061 settings; only well-formed values are forwarded.
 function orgSettingsFromBody(body: Record<string, unknown>) {
@@ -92,6 +93,8 @@ export async function POST(req: Request) {
       organization,
     });
   } catch (error: unknown) {
+    const blocked = accessBlockFromError(error);
+    if (blocked) return blocked;
     console.error(error);
     return NextResponse.json(
       {
