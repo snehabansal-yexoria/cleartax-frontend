@@ -45,6 +45,7 @@ const MODULE_LABELS: Record<string, string> = {
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super admin",
   admin: "Admin",
+  regional_manager: "Relationship manager",
   accountant: "Accountant",
   client: "Client",
 };
@@ -105,10 +106,27 @@ function display(value: unknown, onOff = false): string {
   return String(value);
 }
 
+/**
+ * Organisation edits log `before` as the plain organisation but `after` as
+ * { organisation: {…}, reason }. Lift the nested record so the two line up and
+ * only the fields that really changed are listed.
+ */
+function alignAfter(before: Record<string, unknown> | null, after: Record<string, unknown> | null) {
+  if (!before || !after) return after;
+  for (const key of ["organisation", "organization"]) {
+    const nested = after[key];
+    if (key in before || !isRecord(nested) || !Object.keys(nested).some((inner) => inner in before)) continue;
+    const rest = Object.fromEntries(Object.entries(after).filter(([name]) => name !== key));
+    return { ...nested, ...rest };
+  }
+  return after;
+}
+
 export type ChangePair = { field: string; before: string; after: string };
 
 /** "field: old → new" pairs, in plain words, for every key that differs (or is set). */
-export function changePairs(before: Record<string, unknown> | null, after: Record<string, unknown> | null, parent = ""): ChangePair[] {
+export function changePairs(before: Record<string, unknown> | null, loggedAfter: Record<string, unknown> | null, parent = ""): ChangePair[] {
+  const after = parent ? loggedAfter : alignAfter(before, loggedAfter);
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])];
   return keys
     .filter((key) => !HIDDEN_KEYS.has(key))

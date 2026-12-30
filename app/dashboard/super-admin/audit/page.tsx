@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { DataTable } from "../../_console/components/DataTable";
 import { DownloadIcon } from "../../_console/components/icons";
+import { ReadMore } from "../../_console/components/ReadMore";
 import { OrgSuspendedTag } from "../../_console/components/OrgStatus";
 import { formatNumber } from "../../_console/lib/format";
 import { Badge, Card, EmptyState, Field, FilterBar, PageHeader, Presets, SearchField, SelectField } from "../../_console/components/ui";
@@ -180,19 +181,21 @@ export default function SuperAdminAuditPage() {
               header: "Before → after",
               wrap: true,
               cell: (event) => (
-                <span className="cpc-small" style={{ overflowWrap: "anywhere" }}>
+                <ReadMore>
                   {event.changes?.length ? (
                     event.changes.map((change, index) => (
-                      <span key={index} style={{ display: "block" }}>
+                      <div key={index}>
                         {change.field}: <span className="cpc-muted">{change.before}</span> → <strong>{change.after}</strong>
-                      </span>
+                      </div>
                     ))
+                  ) : event.before === "—" && event.after === "—" ? (
+                    <span className="cpc-muted">No field changes recorded</span>
                   ) : (
                     <>
                       <span className="cpc-muted">{event.before}</span> → <strong>{event.after}</strong>
                     </>
                   )}
-                </span>
+                </ReadMore>
               ),
             },
           ]}

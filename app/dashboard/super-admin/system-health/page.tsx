@@ -1,6 +1,7 @@
 "use client";
 
 import { DataTable } from "../../_console/components/DataTable";
+import { ReadMore } from "../../_console/components/ReadMore";
 import { Badge, Card, EmptyState, Kpi, KpiGrid, PageHeader, type Tone } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
 import { usePlatformHealth, type PlatformHealth } from "../../_console/lib/platformSettings";
@@ -110,7 +111,7 @@ export default function SystemHealthPage() {
             { id: "h1", header: "Failures 1 h", align: "right", cell: (r) => formatNumber(r.failures_1h) },
             { id: "h24", header: "Failures 24 h", align: "right", cell: (r) => formatNumber(r.failures_24h) },
             { id: "last", header: "Last failure", cell: (r) => when(r.last_failure_at) },
-            { id: "err", header: "Last error", wrap: true, cell: (r) => r.last_error ?? "—" },
+            { id: "err", header: "Last error", wrap: true, cell: (r) => (r.last_error ? <ReadMore lines={2}>{r.last_error}</ReadMore> : "—") },
             {
               id: "activity",
               header: "Last activity",
@@ -136,7 +137,7 @@ export default function SystemHealthPage() {
             { id: "finished", header: "Finished", cell: (r) => when(r.last_finished_at) },
             { id: "success", header: "Last success", cell: (r) => when(r.last_success_at) },
             { id: "fail", header: "Failures 24 h", align: "right", cell: (r) => formatNumber(r.failures_24h) },
-            { id: "err", header: "Last error", wrap: true, cell: (r) => r.last_error ?? "—" },
+            { id: "err", header: "Last error", wrap: true, cell: (r) => (r.last_error ? <ReadMore lines={2}>{r.last_error}</ReadMore> : "—") },
           ]}
           empty={<EmptyState title="No jobs" />}
         />
@@ -168,7 +169,7 @@ export default function SystemHealthPage() {
             { id: "at", header: "When", cell: (r) => when(r.occurred_at) },
             { id: "integration", header: "Integration", cell: (r) => r.integration },
             { id: "op", header: "Operation", cell: (r) => r.operation },
-            { id: "err", header: "Error", wrap: true, cell: (r) => r.error ?? "—" },
+            { id: "err", header: "Error", wrap: true, cell: (r) => (r.error ? <ReadMore lines={2}>{r.error}</ReadMore> : "—") },
             { id: "req", header: "Request ID", cell: (r) => r.request_id ?? "—" },
           ]}
           empty={<EmptyState title={loading ? "Loading…" : !h ? "Unavailable" : "No integration failures recorded"} />}

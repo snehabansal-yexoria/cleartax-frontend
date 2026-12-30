@@ -9,6 +9,7 @@ import { DownloadIcon } from "../../_console/components/icons";
 import { Avatar, Badge, Card, EmptyState, FilterBar, PageHeader, SearchField, SelectField, type Tone } from "../../_console/components/ui";
 import { formatNumber } from "../../_console/lib/format";
 import { exportRows, type ExportFormat, type ExportRequest } from "../../_console/lib/export";
+import { ReadMore } from "../../_console/components/ReadMore";
 import { AUDIT_EXPORT_MAX, auditFilters, changePairs, fetchAllAuditItems, useAuditFacets, useAuditFeed, useDebouncedValue, type ApiAuditItem } from "../../_console/lib/auditFeed";
 import { SHOW_SAMPLE_DATA } from "../../_console/lib/sampleData";
 
@@ -212,16 +213,19 @@ function actionTone(action: string): Tone {
 }
 
 function Changes({ tokens }: { tokens: ChangeToken[] }) {
+  if (tokens.length === 0) return <span className="cpc-small cpc-muted">No field changes recorded</span>;
   return (
-    <span className="cpc-small" style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "0.15em", maxWidth: "28rem", overflowWrap: "anywhere", wordBreak: "break-word" }}>
-      {tokens.map((token, index) => {
-        if (token.type === "old") return <s key={index} className="cpc-muted">{token.text}</s>;
-        if (token.type === "new" || token.type === "new-highlight") return <strong key={index}>{token.text}</strong>;
-        if (token.type === "label") return <span key={index} className="cpc-muted">{token.text}</span>;
-        if (token.type === "arrow" || token.type === "separator") return <span key={index} className="cpc-muted" aria-hidden="true">{token.text}</span>;
-        return <span key={index}>{token.text}</span>;
-      })}
-    </span>
+    <div style={{ maxWidth: "28rem" }}>
+      <ReadMore>
+        {tokens.map((token, index) => {
+          if (token.type === "old") return <s key={index} className="cpc-muted">{token.text}</s>;
+          if (token.type === "new" || token.type === "new-highlight") return <strong key={index}>{token.text}</strong>;
+          if (token.type === "label") return <span key={index} className="cpc-muted">{token.text}</span>;
+          if (token.type === "arrow" || token.type === "separator") return <span key={index} className="cpc-muted" aria-hidden="true">{token.text}</span>;
+          return <span key={index}>{token.text}</span>;
+        })}
+      </ReadMore>
+    </div>
   );
 }
 

@@ -4,6 +4,8 @@ import { use, useMemo, useState } from "react";
 import ConsoleScope from "../../_components/ConsoleScope";
 import ReportStatus from "../../_components/ReportStatus";
 import { DataTable } from "../../../_console/components/DataTable";
+import { ReadMore } from "../../../_console/components/ReadMore";
+import { changePairs } from "../../../_console/lib/auditFeed";
 import { BackLink, Badge, Card, EmptyState, FilterBar, Kpi, KpiGrid, Legend, PageHeader, Person, SearchField, SelectField, Tabs } from "../../../_console/components/ui";
 import { formatNumber } from "../../../_console/lib/format";
 import { displayDateAU } from "@/src/lib/dates";
@@ -51,23 +53,33 @@ function actionTone(eventType: string): "red" | "blue" | "green" {
   return "blue";
 }
 
-/** "field: old → new" for the changed keys of an audit row. */
-function changeDetail(before: string | null, after: string | null) {
-  const parse = (v: string | null) => {
-    if (!v) return null;
-    try {
-      return JSON.parse(v) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  };
-  const b = parse(before);
-  const a = parse(after);
-  const show = (v: unknown) => (v == null ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
-  if (a && b) return Object.keys(a).slice(0, 3).map((k) => `${k}: ${show(b[k])} → ${show(a[k])}`).join(" · ");
-  if (a) return `New: ${Object.entries(a).slice(0, 3).map(([k, v]) => `${k} ${show(v)}`).join(" · ")}`;
-  if (b) return "Deleted — snapshot retained";
-  return "";
+function parseSnapshot(value: string | null) {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "Field: old → new", one line per field that changed. */
+function ChangeDetail({ before, after }: { before: string | null; after: string | null }) {
+  const from = parseSnapshot(before);
+  const to = parseSnapshot(after);
+  if (from && !to) return <span className="cpc-small">Deleted — snapshot retained</span>;
+  const pairs = changePairs(from, to);
+  if (pairs.length === 0) return <span className="cpc-small cpc-muted">No field changes recorded</span>;
+  return (
+    <ReadMore>
+      {pairs.map((pair, index) => (
+        <div key={index}>
+          {pair.field}: {from ? <><span className="cpc-muted">{pair.before}</span> → </> : null}
+          <strong>{pair.after}</strong>
+        </div>
+      ))}
+    </ReadMore>
+  );
 }
 
 export default function AccountantDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -290,7 +302,7 @@ export default function AccountantDetailPage({ params }: { params: Promise<{ id:
               { id: "action", header: "Action", cell: (a) => <Badge tone={actionTone(a.eventType)}>{a.action}</Badge> },
               { id: "client", header: "Client", cell: (a) => a.client || "—" },
               { id: "record", header: "Record", cell: (a) => <span className="cpc-muted">{a.record || a.recordId}</span> },
-              { id: "detail", header: "Detail", wrap: true, cell: (a) => <span className="cpc-small">{changeDetail(a.before, a.after)}</span> },
+              { id: "detail", header: "Detail", wrap: true, cell: (a) => <ChangeDetail before={a.before} after={a.after} /> },
             ]}
           />
         </Card>
